@@ -218,6 +218,16 @@ Common issues:
   `wallpaper` layer is on `bottom`; if your compositor lacks `bottom` layers,
   change `layer = "background"` in `plugin.toml` (it will sit below other
   animated backgrounds).
+- **The desktop stays black after disabling the plugin** — Cybermap does not
+  hide or disable Noctalia's own wallpaper: when the plugin is disabled its
+  layer is simply removed and whatever is underneath shows through. If the
+  desktop stays dark, another video-wallpaper plugin/script (for example one
+  driving `mpvpaper`) likely called `noctalia.setWallpaperEnabled(connector,
+  false)` and did not restore it on stop or reload. Check `umbriel layers` for
+  a `background noctalia-wallpaper` surface, re-enable the wallpaper (for
+  example with `noctalia msg wallpaper-set HDMI-A-1 <path>`), and make sure
+  that plugin calls `noctalia.setWallpaperEnabled(connector, true)` when it
+  stops, reloads or exits.
 - **`GEO: OFFLINE` is shown** — the GeoIP database is missing; run
   `scripts/fetch-geoip.sh`.
 - **No arcs in live mode** — arcs need active TCP connections to public IPs;
