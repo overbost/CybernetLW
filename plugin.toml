@@ -1,0 +1,129 @@
+# Cybermap Live Wallpaper — a realtime world-map wallpaper for Noctalia.
+#
+# A headless [[service]] owns the Python telemetry/render companion, which
+# streams RGBA frames over Noctalia's pixel-stream protocol. A click-through
+# [[layer]] on the background layer shows those frames edge to edge.
+#
+# No packet capture or root privileges are required: the companion reads
+# per-socket byte counters from `ss` and interface totals from /proc/net/dev,
+# then resolves remote IPs locally with a DB-IP Lite database.
+
+id = "xkill/cybermap"
+name = "Cybermap Live Wallpaper"
+version = "0.1.0"
+plugin_api = 50
+author = "xkill"
+license = "MIT"
+icon = "world"
+description = "Live world-map wallpaper: real network connections and traffic drawn as a neon cyberpunk netwatch."
+tags = ["wallpaper", "network", "live", "service", "layer"]
+dependencies = ["python3", "ss", "Pillow", "numpy", "curl"]
+
+[[setting]]
+key = "fps"
+type = "int"
+label_key = "settings.fps.label"
+description_key = "settings.fps.description"
+default = 30
+min = 15
+max = 60
+step = 1
+
+[[setting]]
+key = "palette"
+type = "select"
+label_key = "settings.palette.label"
+description_key = "settings.palette.description"
+default = "netrunner"
+options = [
+  { value = "netrunner", label_key = "settings.palette.options.netrunner" },
+  { value = "synthwave", label_key = "settings.palette.options.synthwave" },
+  { value = "ghost", label_key = "settings.palette.options.ghost" },
+]
+
+[[setting]]
+key = "motion"
+type = "select"
+label_key = "settings.motion.label"
+description_key = "settings.motion.description"
+default = "normal"
+options = [
+  { value = "calm", label_key = "settings.motion.options.calm" },
+  { value = "normal", label_key = "settings.motion.options.normal" },
+  { value = "hyper", label_key = "settings.motion.options.hyper" },
+]
+
+[[setting]]
+key = "demo_mode"
+type = "bool"
+label_key = "settings.demo_mode.label"
+description_key = "settings.demo_mode.description"
+default = false
+
+[[setting]]
+key = "show_feed"
+type = "bool"
+label_key = "settings.show_feed.label"
+description_key = "settings.show_feed.description"
+default = true
+
+[[setting]]
+key = "show_grid"
+type = "bool"
+label_key = "settings.show_grid.label"
+description_key = "settings.show_grid.description"
+default = true
+
+[[setting]]
+key = "scanlines"
+type = "bool"
+label_key = "settings.scanlines.label"
+description_key = "settings.scanlines.description"
+default = true
+
+[[setting]]
+key = "home_label"
+type = "string"
+label_key = "settings.home_label.label"
+description_key = "settings.home_label.description"
+default = "FRANKFURT // DE"
+
+[[setting]]
+key = "home_lat"
+type = "double"
+label_key = "settings.home_lat.label"
+description_key = "settings.home_lat.description"
+default = 50.1109
+min = -90.0
+max = 90.0
+step = 0.0001
+advanced = true
+
+[[setting]]
+key = "home_lon"
+type = "double"
+label_key = "settings.home_lon.label"
+description_key = "settings.home_lon.description"
+default = 8.6821
+min = -180.0
+max = 180.0
+step = 0.0001
+advanced = true
+
+[[service]]
+id = "stream"
+entry = "service.luau"
+
+[[layer]]
+id = "wallpaper"
+entry = "layer.luau"
+# "bottom" keeps the wallpaper above background-layer wallpapers (including
+# Noctalia's built-in one or mpvpaper's) while staying below normal windows,
+# the bar and the dock. It is full-screen, exclusive_zone = -1 and click-through.
+layer = "bottom"
+anchors = ["top", "bottom", "left", "right"]
+exclusive_zone = -1
+keyboard = "none"
+click_through = true
+output = "all"
+visible = true
