@@ -17,6 +17,8 @@
   "settings.show_feed.description": "Show the live list of recent uploads and downloads.",
   "settings.show_grid.label": "Map grid",
   "settings.show_grid.description": "Draw the latitude/longitude graticule and edge ticks.",
+  "settings.show_day_night.label": "Day / night map",
+  "settings.show_day_night.description": "Shade the night side of the map with the live solar terminator, sun and moon markers.",
   "settings.scanlines.label": "CRT scanlines",
   "settings.scanlines.description": "Add subtle scanlines and a soft vignette to the map.",
   "settings.home_label.label": "Home label",

@@ -43,6 +43,7 @@ class Config:
     demo_mode: bool = False
     show_feed: bool = True
     show_grid: bool = True
+    show_day_night: bool = True
     scanlines: bool = True
     home_label: str = DEFAULT_HOME_LABEL
     home_lat: float = DEFAULT_HOME_LAT

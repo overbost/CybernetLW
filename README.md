@@ -27,6 +27,11 @@ bar and dock.
 - **World map** — Natural Earth 110m coastlines and borders, graticule, a
   sweeping scan beam, radar around the home node, subtle CRT scanlines,
   vignette and grain.
+- **Day / night terminator** — the map is shaded live from the current solar
+  position: the sunlit side gets a warm wash, the night side darkens behind a
+  glowing terminator, the sun and moon mark the subsolar and anti-solar
+  points, and the HUD shows whether your home node is currently in daylight
+  or night.
 - **Three palettes and motion levels** — `netrunner`, `synthwave` and `ghost`;
   `calm`, `normal` or `hyper` motion.
 - **Demo mode** — deterministic, dense synthetic global traffic (~5 events/s
@@ -148,6 +153,7 @@ Changes are written to `config.json` and the renderer restarts automatically.
 | `demo_mode`  | bool   | `false`          | Dense, deterministic synthetic traffic (~5 events/s with bursts, up to ~20 MB/s) instead of real sockets. |
 | `show_feed`  | bool   | `true`           | Show the *Signal Feed* panel in the bottom-left corner. |
 | `show_grid`  | bool   | `true`           | Draw the latitude/longitude graticule and edge ticks. |
+| `show_day_night` | bool | `true`         | Shade the night side of the map with the live solar terminator, sun/moon markers and a HOME day/night status pill. |
 | `scanlines`  | bool   | `true`           | Subtle CRT scanlines, vignette and film grain. |
 | `home_label` | string | `FRANKFURT // DE`| Name shown next to the home node on the map. |
 | `home_lat`   | double | `50.1109`        | Latitude of the home node in decimal degrees (advanced). |

@@ -75,6 +75,13 @@ description_key = "settings.show_grid.description"
 default = true
 
 [[setting]]
+key = "show_day_night"
+type = "bool"
+label_key = "settings.show_day_night.label"
+description_key = "settings.show_day_night.description"
+default = true
+
+[[setting]]
 key = "scanlines"
 type = "bool"
 label_key = "settings.scanlines.label"

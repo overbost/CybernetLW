@@ -3,6 +3,7 @@
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,7 +21,14 @@ from cybermap.network import Snapshot, TrafficEvent
 _FONT_TMP = tempfile.mkdtemp(prefix="cybermap-test-fonts-")
 configure_fonts(ROOT, _FONT_TMP)
 
-from cybermap.render import FEED_EXPIRE, HISTORY_SAMPLES, Renderer  # noqa: E402
+from cybermap.render import (  # noqa: E402
+    FEED_EXPIRE,
+    HISTORY_SAMPLES,
+    Renderer,
+    solar_elevation,
+    solar_position,
+    terminator_latitude,
+)
 
 CITIES = {
     "ny": GeoLocation(40.7128, -74.0060, "New York", "US", "United States"),
@@ -163,6 +171,54 @@ class RendererTests(unittest.TestCase):
         live_no_geo = make_snapshot(geo_ok=False, demo=False)
         frame = r.render(1000.0, 0.0, live_no_geo, [], wall=1_700_000_000.0)
         self.assertEqual(len(frame), 640 * 360 * 4)
+
+    def test_day_night_toggle_and_overlay_cache(self):
+        wall = datetime(2026, 12, 26, 17, 35, tzinfo=timezone.utc).timestamp()
+        snap = make_snapshot()
+        on = make_renderer(show_day_night=True)
+        off = make_renderer(show_day_night=False)
+        frame_on = on.render(1000.0, 0.0, snap, [], wall=wall)
+        frame_off = off.render(1000.0, 0.0, snap, [], wall=wall)
+        self.assertEqual(len(frame_on), 640 * 360 * 4)
+        self.assertNotEqual(frame_on, frame_off)
+        self.assertEqual(on._dn_wall, wall)
+        self.assertIsNone(off._dn_wall)
+        # The overlay is rebuilt only once the solar position has drifted.
+        on.render(1000.1, 0.05, snap, [], wall=wall + 30.0)
+        self.assertEqual(on._dn_wall, wall)
+        on.render(1000.2, 0.05, snap, [], wall=wall + 60.0)
+        self.assertEqual(on._dn_wall, wall + 60.0)
+
+
+class DayNightTests(unittest.TestCase):
+    def test_subsolar_point_solstices_and_equinox(self):
+        summer = datetime(2026, 6, 21, 12, 0, tzinfo=timezone.utc).timestamp()
+        decl, lon = solar_position(summer)
+        self.assertAlmostEqual(decl, 23.44, delta=0.3)
+        self.assertAlmostEqual(lon, 0.0, delta=1.0)
+        winter = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc).timestamp()
+        decl, lon = solar_position(winter)
+        self.assertAlmostEqual(decl, -23.44, delta=0.3)
+        self.assertAlmostEqual(lon, 0.0, delta=1.0)
+        equinox = datetime(2026, 3, 20, 12, 0, tzinfo=timezone.utc).timestamp()
+        decl, _ = solar_position(equinox)
+        self.assertAlmostEqual(decl, 0.0, delta=0.5)
+
+    def test_elevation_and_antipode(self):
+        wall = datetime(2026, 12, 26, 17, 35, tzinfo=timezone.utc).timestamp()
+        decl, lon = solar_position(wall)
+        self.assertAlmostEqual(solar_elevation(decl, lon, decl, lon), 90.0, delta=0.01)
+        self.assertAlmostEqual(solar_elevation(-decl, lon + 180.0, decl, lon), -90.0, delta=0.01)
+        self.assertGreater(solar_elevation(-10.0, -70.0, decl, lon), 30.0)  # Amazon at local noon
+        self.assertLess(solar_elevation(50.1109, 8.6821, decl, lon), -6.0)  # Frankfurt after dusk
+
+    def test_terminator_is_sunrise_sunset_line(self):
+        wall = datetime(2026, 12, 26, 17, 35, tzinfo=timezone.utc).timestamp()
+        decl, sub_lon = solar_position(wall)
+        for lon in (-150.0, -80.0, 0.0, 40.0, 120.0):
+            lat = terminator_latitude(lon, decl, sub_lon)
+            self.assertTrue(-89.9 < lat < 89.9)
+            self.assertAlmostEqual(solar_elevation(lat, lon, decl, sub_lon), 0.0, delta=0.05)
 
 
 class PreviewTests(unittest.TestCase):

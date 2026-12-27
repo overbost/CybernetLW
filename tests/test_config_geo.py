@@ -47,6 +47,14 @@ class ConfigTests(unittest.TestCase):
         self.assertAlmostEqual(cfg.home_lat, 84.0)
         self.assertAlmostEqual(cfg.home_lon, -160.0)
 
+    def test_day_night_toggle_parsing(self):
+        self.assertTrue(Config().show_day_night)
+        self.assertFalse(Config.from_dict({"show_day_night": False}).show_day_night)
+        self.assertFalse(Config.from_dict({"show_day_night": "0"}).show_day_night)
+        self.assertTrue(Config.from_dict({"show_day_night": "yes"}).show_day_night)
+        cfg = apply_overrides(Config().normalized(), {"show_day_night": False})
+        self.assertFalse(cfg.show_day_night)
+
     def test_load_missing_or_invalid_file_is_tolerant(self):
         self.assertEqual(Config.load("/nonexistent/config.json").fps, 30)
         # A non-JSON file (here the TOML manifest) falls back to defaults.

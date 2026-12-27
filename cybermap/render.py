@@ -19,6 +19,7 @@ import time
 import unicodedata
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 import cairo
@@ -52,6 +53,53 @@ _WEEKDAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 _MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 
 _HEX_CACHE: dict[str, tuple[float, float, float]] = {}
+
+
+def solar_position(wall: float) -> tuple[float, float]:
+    """Approximate subsolar point (latitude, longitude) in degrees for a UTC time."""
+    dt = datetime.fromtimestamp(wall, tz=timezone.utc)
+    day_of_year = dt.timetuple().tm_yday
+    hour = dt.hour + dt.minute / 60.0 + dt.second / 3600.0 + dt.microsecond / 3_600_000_000.0
+    gamma = TAU / 365.0 * (day_of_year - 1 + (hour - 12.0) / 24.0)
+    eq_minutes = 229.18 * (
+        0.000075
+        + 0.001868 * math.cos(gamma)
+        - 0.032077 * math.sin(gamma)
+        - 0.014615 * math.cos(2.0 * gamma)
+        - 0.040849 * math.sin(2.0 * gamma)
+    )
+    decl = (
+        0.006918
+        - 0.399912 * math.cos(gamma)
+        + 0.070257 * math.sin(gamma)
+        - 0.006758 * math.cos(2.0 * gamma)
+        + 0.000907 * math.sin(2.0 * gamma)
+        - 0.002697 * math.cos(3.0 * gamma)
+        + 0.001480 * math.sin(3.0 * gamma)
+    )
+    lon = -15.0 * (hour + eq_minutes / 60.0 - 12.0)
+    lon = ((lon + 180.0) % 360.0) - 180.0
+    return math.degrees(decl), lon
+
+
+def solar_elevation(lat: float, lon: float, sub_lat: float, sub_lon: float) -> float:
+    """Solar elevation in degrees at a location for a given subsolar point."""
+    phi = math.radians(lat)
+    dec = math.radians(sub_lat)
+    hour = math.radians(((lon - sub_lon + 180.0) % 360.0) - 180.0)
+    sin_alt = math.sin(phi) * math.sin(dec) + math.cos(phi) * math.cos(dec) * math.cos(hour)
+    return math.degrees(math.asin(max(-1.0, min(1.0, sin_alt))))
+
+
+def terminator_latitude(lon: float, sub_lat: float, sub_lon: float) -> float:
+    """Latitude of the day/night terminator at a given longitude."""
+    hour = math.radians(((lon - sub_lon + 180.0) % 360.0) - 180.0)
+    dec = math.radians(sub_lat)
+    if abs(dec) < 1e-6:
+        dec = 1e-6 if sub_lat >= 0.0 else -1e-6
+    # Solar altitude is zero on the terminator:
+    # sin(lat)sin(dec) + cos(lat)cos(dec)cos(H) = 0 -> tan(lat) = -cos(H)/tan(dec)
+    return math.degrees(math.atan(-math.cos(hour) / math.tan(dec)))
 
 
 def _hex(hexcolor: str) -> tuple[float, float, float]:
@@ -245,6 +293,9 @@ class Renderer:
         self.disp_down = 0.0
         self.geo_ok = geo_ok
         self._pulse_count = 0
+        self._dn_surface: cairo.ImageSurface | None = None
+        self._dn_wall: float | None = None
+        self._dn_solar: tuple[float, float] | None = None
 
         # ---- static pieces built with the measuring context -----------------
         self.home_box = self._layout_home_box()
@@ -1078,19 +1129,23 @@ class Renderer:
         ctx.set_line_join(cairo.LINE_JOIN_ROUND)
         wall = time.time() if wall is None else wall
         T = now - self.t0
-        self._draw_map_dynamic(ctx, T, now)
+        self._draw_map_dynamic(ctx, T, now, wall)
         self._draw_hud(ctx, T, now, wall, snap)
         self.surface.flush()
         return bytes(self.surface.get_data())
 
     # ------------------------------------------------------------- map dynamics
-    def _draw_map_dynamic(self, ctx: cairo.Context, T: float, now: float) -> None:
+    def _draw_map_dynamic(self, ctx: cairo.Context, T: float, now: float, wall: float) -> None:
         u, p, mr = self.u, self.p, self.map_rect
         m = self.motion
         hx, hy = self.home
         ctx.save()
         ctx.rectangle(mr.x, mr.y, mr.w, mr.h)
         ctx.clip()
+
+        # Day/night shading and live solar terminator, under the telemetry.
+        if self.cfg.show_day_night:
+            self._paint_daynight(ctx, wall)
 
         # Vertical scan beam sweeping the map.
         phase = (T * 0.052) % 1.0
@@ -1220,12 +1275,159 @@ class Renderer:
         ctx.restore()
         self._dot(ctx, hx, hy, 2.3 * u, p.accent, 1.0)
 
+        # Sun and moon markers on the day / night sides.
+        solar_rects: list[tuple[float, float, float, float]] = []
+        if self.cfg.show_day_night and self._dn_solar is not None:
+            solar_rects = self._draw_solar_markers(ctx, T, self._dn_solar[0], self._dn_solar[1])
+
         # ---- labels ---------------------------------------------------------
         placed: list[tuple[float, float, float, float]] = list(self._fixed_avoid)
+        placed.extend(solar_rects)
         self._draw_home_label(ctx, placed)
         self._draw_node_labels(ctx, now, placed)
 
         ctx.restore()
+
+    def _paint_daynight(self, ctx: cairo.Context, wall: float) -> None:
+        if self._dn_surface is None or self._dn_wall is None or abs(wall - self._dn_wall) >= 45.0:
+            decl, sub_lon = solar_position(wall)
+            self._dn_surface = self._build_daynight_overlay(decl, sub_lon)
+            self._dn_wall = wall
+            self._dn_solar = (decl, sub_lon)
+        mr = self.map_rect
+        ctx.set_source_surface(self._dn_surface, mr.x, mr.y)
+        ctx.paint()
+
+    def _build_daynight_overlay(self, sub_lat: float, sub_lon: float) -> cairo.ImageSurface:
+        mr = self.map_rect
+        u, p = self.u, self.p
+        w = max(1, int(math.ceil(mr.w)))
+        h = max(1, int(math.ceil(mr.h)))
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+        ctx = cairo.Context(surf)
+        ctx.set_antialias(cairo.ANTIALIAS_GOOD)
+
+        def to_local(lat: float, lon: float) -> tuple[float, float]:
+            x = (lon + 180.0) / 360.0 * w
+            y = (LAT_TOP - lat) / (LAT_TOP - LAT_BOTTOM) * h
+            return x, y
+
+        # Warm daylight wash around the subsolar point.
+        sx, sy = to_local(sub_lat, sub_lon)
+        rad = max(w * 0.46, h * 0.95)
+        day = cairo.RadialGradient(sx, sy, 0.0, sx, sy, rad)
+        day.add_color_stop_rgba(0.0, *self.sw(p.outbound, 0.12))
+        day.add_color_stop_rgba(0.48, *self.sw(p.outbound, 0.045))
+        day.add_color_stop_rgba(1.0, *self.sw(p.outbound, 0.0))
+        ctx.set_source(day)
+        ctx.paint()
+
+        # Terminator curve sampled every 2 degrees of longitude.
+        lons = [-180.0 + i * 2.0 for i in range(181)]
+        curve = [to_local(terminator_latitude(lon, sub_lat, sub_lon), lon) for lon in lons]
+
+        # Night region: everything on the far side of the terminator.
+        edge_lat = 100.0 if sub_lat < 0.0 else -100.0
+        ctx.new_path()
+        ctx.move_to(*curve[0])
+        for pt in curve[1:]:
+            ctx.line_to(*pt)
+        ctx.line_to(*to_local(edge_lat, 180.0))
+        ctx.line_to(*to_local(edge_lat, -180.0))
+        ctx.close_path()
+        ctx.set_source_rgba(*self.sw("#020a1a", 0.58))
+        ctx.fill()
+
+        # Terminator: soft twilight halo plus crisp core line.
+        for width, color, alpha in (
+            (34.0, p.edge, 0.055),
+            (15.0, p.edge, 0.10),
+            (3.2, p.edge, 0.55),
+            (1.15, p.text, 0.90),
+        ):
+            ctx.new_path()
+            ctx.move_to(*curve[0])
+            for pt in curve[1:]:
+                ctx.line_to(*pt)
+            ctx.set_line_width(width * u)
+            ctx.set_source_rgba(*self.sw(color, alpha))
+            ctx.stroke()
+
+        surf.flush()
+        return surf
+
+    def _draw_solar_markers(
+        self, ctx: cairo.Context, T: float, sub_lat: float, sub_lon: float
+    ) -> list[tuple[float, float, float, float]]:
+        u, p, mr = self.u, self.p, self.map_rect
+        rects: list[tuple[float, float, float, float]] = []
+        pulse = 0.5 + 0.5 * math.sin(T * 1.9)
+        night_lon = sub_lon + 180.0 if sub_lon <= 0.0 else sub_lon - 180.0
+        markers = (
+            ("sun", sub_lat, sub_lon, p.outbound, "DAY SIDE"),
+            ("moon", -sub_lat, night_lon, p.inbound, "NIGHT SIDE"),
+        )
+        for kind, lat, lon, col, label in markers:
+            x, y = mr.project(lat, lon)
+            if not (
+                mr.x + 10.0 * u <= x <= mr.x + mr.w - 10.0 * u
+                and mr.y + 10.0 * u <= y <= mr.y + mr.h - 10.0 * u
+            ):
+                continue
+            radius = (16.0 + 5.0 * pulse) * u
+            halo = cairo.RadialGradient(x, y, 0.0, x, y, radius * 2.2)
+            halo.add_color_stop_rgba(0.0, *self.sw(col, 0.26 + 0.10 * pulse))
+            halo.add_color_stop_rgba(0.5, *self.sw(col, 0.08))
+            halo.add_color_stop_rgba(1.0, *self.sw(col, 0.0))
+            ctx.set_source(halo)
+            ctx.new_path()
+            ctx.arc(x, y, radius * 2.2, 0.0, TAU)
+            ctx.fill()
+
+            if kind == "sun":
+                rot = T * 0.28
+                ctx.set_line_width(1.5 * u)
+                ctx.set_source_rgba(*self.sw(col, 0.85))
+                ctx.new_path()
+                for k in range(8):
+                    a = rot + k * TAU / 8.0
+                    r0 = 8.0 * u
+                    r1 = (12.0 + 1.6 * pulse) * u
+                    ctx.move_to(x + math.cos(a) * r0, y + math.sin(a) * r0)
+                    ctx.line_to(x + math.cos(a) * r1, y + math.sin(a) * r1)
+                ctx.stroke()
+                self._dot(ctx, x, y, 5.2 * u, col, 0.95)
+                self._dot(ctx, x, y, 2.4 * u, "#ffffff", 0.95)
+                self._ring(ctx, x, y, 7.2 * u, col, 0.55, 1.2 * u)
+            else:
+                # Crescent moon: bright disc with an offset background cut-out.
+                self._dot(ctx, x, y, 8.2 * u, col, 0.92)
+                ctx.set_source_rgba(*self.sw(p.bg, 0.92))
+                ctx.new_path()
+                ctx.arc(x + 4.2 * u, y - 2.4 * u, 7.0 * u, 0.0, TAU)
+                ctx.fill()
+                self._ring(ctx, x, y, 11.0 * u, col, 0.35 + 0.20 * pulse, 1.1 * u)
+
+            # Small caption chip below the marker.
+            ctx.select_font_face(FONT_MONO, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+            ctx.set_font_size(10.0 * u)
+            tw = self._text_width(ctx, label) + 14.0 * u
+            th = 17.0 * u
+            bx = max(mr.x + 6.0 * u, min(x - tw / 2.0, mr.x + mr.w - 6.0 * u - tw))
+            by = y + 14.0 * u
+            if by + th > mr.y + mr.h - 6.0 * u:
+                by = y - 14.0 * u - th
+            _round_rect(ctx, bx, by, tw, th, 3.0 * u)
+            ctx.set_source_rgba(*self.sw(p.bg, 0.72))
+            ctx.fill_preserve()
+            ctx.set_source_rgba(*self.sw(col, 0.60))
+            ctx.set_line_width(1.0 * u)
+            ctx.stroke()
+            ctx.set_source_rgba(*self.sw(col, 0.95))
+            ctx.move_to(bx + 7.0 * u, by + 12.0 * u)
+            ctx.show_text(label)
+            rects.append((bx - 2.0 * u, by - 2.0 * u, tw + 4.0 * u, th + 4.0 * u))
+        return rects
 
     def _draw_home_label(self, ctx: cairo.Context, placed: list[tuple[float, float, float, float]]) -> None:
         u, p = self.u, self.p
@@ -1448,6 +1650,26 @@ class Renderer:
         ctx.set_source_rgba(*self.sw(gcol, 0.95))
         ctx.move_to(gx + 17.0 * u, pill_y + 15.0 * u)
         ctx.show_text(geo_text)
+
+        if self.cfg.show_day_night:
+            solar = self._dn_solar or solar_position(wall)
+            elev = solar_elevation(self.cfg.home_lat, self.cfg.home_lon, solar[0], solar[1])
+            if elev > -0.833:
+                dn_text, dn_col = "HOME: DAY", p.outbound
+            else:
+                dn_text, dn_col = "HOME: NIGHT", p.inbound
+            dw_ = self._text_width(ctx, dn_text) + 20.0 * u
+            dx = gx + gw + 8.0 * u
+            _round_rect(ctx, dx, pill_y, dw_, pill_h, 3.0 * u)
+            ctx.set_source_rgba(*self.sw(dn_col, 0.10))
+            ctx.fill_preserve()
+            ctx.set_source_rgba(*self.sw(dn_col, 0.55))
+            ctx.set_line_width(1.0 * u)
+            ctx.stroke()
+            self._dot(ctx, dx + 10.0 * u, pill_y + 10.5 * u, 2.6 * u, dn_col, 0.95)
+            ctx.set_source_rgba(*self.sw(dn_col, 0.95))
+            ctx.move_to(dx + 17.0 * u, pill_y + 15.0 * u)
+            ctx.show_text(dn_text)
 
         # Feed contents
         if self.cfg.show_feed:

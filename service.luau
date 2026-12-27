@@ -38,6 +38,7 @@ local function buildConfig()
     demo_mode = cfg("demo_mode", false) == true,
     show_feed = cfg("show_feed", true) == true,
     show_grid = cfg("show_grid", true) == true,
+    show_day_night = cfg("show_day_night", true) == true,
     scanlines = cfg("scanlines", true) == true,
     home_label = tostring(cfg("home_label", "FRANKFURT // DE")),
     home_lat = tonumber(cfg("home_lat", 50.1109)) or 50.1109,

@@ -17,6 +17,8 @@
   "settings.show_feed.description": "Mostra l'elenco live degli ultimi invii e ricezioni.",
   "settings.show_grid.label": "Griglia della mappa",
   "settings.show_grid.description": "Disegna il reticolo di latitudine/longitudine e i riferimenti ai bordi.",
+  "settings.show_day_night.label": "Mappa giorno/notte",
+  "settings.show_day_night.description": "Oscura il lato notte della mappa con il terminatore solare in tempo reale e i marker di sole e luna.",
   "settings.scanlines.label": "Scanline CRT",
   "settings.scanlines.description": "Aggiunge scanline sottili e una leggera vignettatura alla mappa.",
   "settings.home_label.label": "Etichetta nodo locale",
