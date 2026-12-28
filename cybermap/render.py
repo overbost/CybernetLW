@@ -25,6 +25,7 @@ from pathlib import Path
 import cairo
 import numpy as np
 
+from . import __version__
 from .config import Config
 from .geo import (
     LAT_BOTTOM,
@@ -243,25 +244,53 @@ class Renderer:
         self.p: Palette = get_palette(cfg.palette)
         self.W = int(cfg.width)
         self.H = int(cfg.height)
-        self.u = self.H / 1080.0
         self.motion = MOTION_SPEED.get(cfg.motion, 1.0)
         self.t0 = time.monotonic() if start_time is None else start_time
         self._rng = random.Random(cfg.stream_seed)
 
         # ---- layout (designed at 1920x1080, scaled uniformly by u) --------
+        # Narrow/square viewports (portrait phones, split screens) switch to a
+        # compact layout with stacked bottom panels and a two-row header; wide
+        # viewports keep the classic 16:9 HUD and stretch the map over the full
+        # browser width instead of pillarboxing it.
+        ratio = self.W / max(1.0, float(self.H))
+        self.compact = ratio < 1.10
+        if self.compact:
+            self.u = min(self.H / 1080.0, self.W / 640.0)
+        else:
+            self.u = self.H / 1080.0
         u = self.u
-        center_shift = (self.W - 1920.0 * u) / 2.0
-        side = max(20.0 * u, center_shift + 64.0 * u)
-        map_x = max(12.0 * u, center_shift + 44.0 * u)
-        map_w = self.W - 2.0 * map_x
-        map_top = 150.0 * u
-        map_bottom = self.H - 206.0 * u
+        self.rule_y = (162.0 if self.compact else 142.0) * u
+        self.clock_size = (42.0 if self.compact else 46.0) * u
+        if self.compact:
+            side = 24.0 * u
+            map_x = 12.0 * u
+            map_w = self.W - 2.0 * map_x
+            map_top = 172.0 * u
+            panel_h = 144.0 * u
+            panel_gap = 10.0 * u
+            bottom_margin = 24.0 * u
+            stats_top = self.H - bottom_margin - panel_h
+            self.stats_rect = (side, stats_top, self.W - 2.0 * side, panel_h)
+            if cfg.show_feed:
+                feed_top = stats_top - panel_gap - panel_h
+                self.feed_rect = (side, feed_top, self.W - 2.0 * side, panel_h)
+                map_bottom = feed_top - 12.0 * u
+            else:
+                self.feed_rect = (0.0, 0.0, 0.0, 0.0)
+                map_bottom = stats_top - 12.0 * u
+        else:
+            side = 64.0 * u
+            map_x = 44.0 * u
+            map_w = self.W - 2.0 * map_x
+            map_top = 150.0 * u
+            map_bottom = self.H - 206.0 * u
+            panel_top = self.H - 188.0 * u
+            self.feed_rect = (side, panel_top, 560.0 * u, 144.0 * u)
+            self.stats_rect = (self.W - side - 430.0 * u, panel_top, 430.0 * u, 144.0 * u)
         self.side = side
         self.map_rect = MapRect(x=map_x, y=map_top, w=map_w, h=max(80.0 * u, map_bottom - map_top))
         self.home = self.map_rect.project(cfg.home_lat, cfg.home_lon)
-        panel_top = self.H - 188.0 * u
-        self.feed_rect = (side, panel_top, 560.0 * u, 144.0 * u)
-        self.stats_rect = (self.W - side - 430.0 * u, panel_top, 430.0 * u, 144.0 * u)
         self.card_w = 268.0 * u
         self.card_h = 78.0 * u
         self.card_gap = 14.0 * u
@@ -552,7 +581,8 @@ class Renderer:
         ctx.select_font_face(FONT_MONO, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
         ctx.set_font_size(10.0 * u)
         ctx.set_source_rgba(*self.sw(p.dim, 0.72))
-        for lon in range(-150, 180, 30):
+        lon_labels = range(-120, 180, 60) if self.compact else range(-150, 180, 30)
+        for lon in lon_labels:
             if lon == 0:
                 label = "0°"
             else:
@@ -577,7 +607,8 @@ class Renderer:
         ctx.set_source_rgba(*self.sw(p.edge, 0.36))
         ctx.set_line_width(1.0 * u)
         ctx.new_path()
-        for lon in range(-180, 181, 5):
+        tick_step = 15 if self.compact else 5
+        for lon in range(-180, 181, tick_step):
             x = mr.x + (lon + 180.0) / 360.0 * mr.w
             ctx.move_to(x, mr.y)
             ctx.line_to(x, mr.y + 4.0 * u)
@@ -590,7 +621,7 @@ class Renderer:
             ctx.line_to(mr.x + 4.0 * u, y)
             ctx.move_to(mr.x + mr.w, y)
             ctx.line_to(mr.x + mr.w - 4.0 * u, y)
-            lat += 5
+            lat += tick_step
         ctx.stroke()
 
         br = 22.0 * u
@@ -650,33 +681,40 @@ class Renderer:
 
         title_x = self.side + 62.0 * u
         title_base = 101.0 * u
+        title_size = 40.0 if self.compact else 44.0
+        title_track = 3.8 if self.compact else 4.2
         ctx.select_font_face(FONT_DISPLAY, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-        ctx.set_font_size(44.0 * u)
-        self._tracked(ctx, "CYBERMAP", title_x + 1.5 * u, title_base + 1.5 * u, 4.2 * u, p.edge, 0.42)
-        title_w = self._tracked(ctx, "CYBERMAP", title_x, title_base, 4.2 * u, p.text, 0.98)
+        ctx.set_font_size(title_size * u)
+        self._tracked(ctx, "CYBERMAP", title_x + 1.5 * u, title_base + 1.5 * u, title_track * u, p.edge, 0.42)
+        title_w = self._tracked(ctx, "CYBERMAP", title_x, title_base, title_track * u, p.text, 0.98)
 
-        # brand subtitle
+        # brand subtitle (compact keeps it on its own header row)
         sub_x = self.side
-        sub_y = 130.0 * u
+        sub_y = (150.0 if self.compact else 130.0) * u
+        sub_size = 13.0 if self.compact else 14.0
         ctx.select_font_face(FONT_MONO, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        ctx.set_font_size(14.0 * u)
+        ctx.set_font_size(sub_size * u)
         prefix = "LIVE NETWORK TELEMETRY  //  NODE: "
         ctx.set_source_rgba(*self.sw(p.dim, 0.95))
         ctx.move_to(sub_x, sub_y)
         ctx.show_text(prefix)
         pw = self._text_width(ctx, prefix)
         home_txt = self.home_box.text
+        if self.compact:
+            avail = (self.W - 2.0 * self.side) - pw - 18.0 * u
+            home_txt = self._truncate(ctx, home_txt, avail) if avail > 12.0 * u else ""
         ctx.set_source_rgba(*self.sw(p.outbound, 0.95))
         ctx.move_to(sub_x + pw, sub_y)
         ctx.show_text(home_txt)
         hw = self._text_width(ctx, home_txt)
-        self._dot(ctx, sub_x + pw + hw + 12.0 * u, sub_y - 5.0 * u, 2.4 * u, p.inbound, 0.9)
+        if home_txt:
+            self._dot(ctx, sub_x + pw + hw + 12.0 * u, sub_y - 5.0 * u, 2.4 * u, p.inbound, 0.9)
 
         # version chip right of the title
         chip_x = title_x + title_w + 18.0 * u
         ctx.select_font_face(FONT_MONO, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
         ctx.set_font_size(11.0 * u)
-        chip = "v0.1"
+        chip = "v" + ".".join(__version__.split(".")[:2])
         cw = self._text_width(ctx, chip) + 14.0 * u
         _round_rect(ctx, chip_x, title_base - 24.0 * u, cw, 19.0 * u, 3.0 * u)
         ctx.set_source_rgba(*self.sw(p.accent, 0.14))
@@ -689,7 +727,7 @@ class Renderer:
         ctx.show_text(chip)
 
         # Divider rule with ticks
-        rule_y = 142.0 * u
+        rule_y = self.rule_y
         x_left, x_right = self.side, W - self.side
         g = cairo.LinearGradient(x_left, 0.0, x_right, 0.0)
         g.add_color_stop_rgba(0.0, *self.sw(p.edge, 0.0))
@@ -1488,8 +1526,9 @@ class Renderer:
             reverse=True,
         )
         shown = 0
+        max_labels = 4 if self.compact else 6
         for node in candidates:
-            if shown >= 6:
+            if shown >= max_labels:
                 break
             if node.heat < 0.16:
                 continue
@@ -1569,8 +1608,9 @@ class Renderer:
         date_str = f"{_WEEKDAYS[lt.tm_wday]} {lt.tm_mday:02d} {_MONTHS[lt.tm_mon - 1]} {lt.tm_year}"
 
         # Clock
+        clock_size = self.clock_size
         ctx.select_font_face(FONT_MONO, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        ctx.set_font_size(46.0 * u)
+        ctx.set_font_size(clock_size)
         tw = self._text_width(ctx, time_str)
         tx = self.W - self.side - tw
         ctx.set_source_rgba(*self.sw(p.edge, 0.35))
@@ -1587,12 +1627,16 @@ class Renderer:
             status, scol = "LIVE // GEOIP OFFLINE", p.accent
         else:
             status, scol = "UPLINK LIVE", p.inbound
-        ctx.set_font_size(13.0 * u)
+        ctx.set_font_size((12.0 if self.compact else 13.0) * u)
         sw_ = self._text_width(ctx, status)
         dw = self._text_width(ctx, date_str)
-        total = 13.0 * u + sw_ + 16.0 * u + dw
-        x0 = self.W - self.side - total
-        base_y = 129.0 * u
+        if self.compact:
+            x0 = self.side
+            base_y = 126.0 * u
+        else:
+            total = 13.0 * u + sw_ + 16.0 * u + dw
+            x0 = self.W - self.side - total
+            base_y = 129.0 * u
         blink = 0.42 + 0.58 * (0.5 + 0.5 * math.sin(T * 4.4))
         self._dot(ctx, x0 + 4.0 * u, base_y - 4.6 * u, 7.0 * u, scol, 0.14 * blink)
         self._dot(ctx, x0 + 4.0 * u, base_y - 4.6 * u, 3.6 * u, scol, blink)

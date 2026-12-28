@@ -10,7 +10,7 @@
 
 id = "xkill/cybermap"
 name = "Cybermap Live Wallpaper"
-version = "0.1.0"
+version = "0.2.0"
 plugin_api = 50
 author = "xkill"
 license = "MIT"

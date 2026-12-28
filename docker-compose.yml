@@ -1,0 +1,80 @@
+services:
+  cybermap:
+    image: ghcr.io/overbost/cybernetlw:${CYBERMAP_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cybermap
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    environment:
+      # --- Access control (Basic Auth) -----------------------------------
+      CYBERMAP_AUTH: "${CYBERMAP_AUTH:-on}"
+      CYBERMAP_USER: "${CYBERMAP_USER:-admin}"
+      CYBERMAP_PASSWORD: "${CYBERMAP_PASSWORD:-changeme}"
+      # --- Telemetry / rendering -----------------------------------------
+      # 1 = synthetic demo traffic (default: containers only see their own
+      # network namespace); 0 = live container traffic, or host traffic with
+      # network_mode: host.
+      CYBERMAP_DEMO_MODE: "${DEMO_MODE:-1}"
+      CYBERMAP_WIDTH: "${WIDTH:-1920}"
+      CYBERMAP_HEIGHT: "${HEIGHT:-1080}"
+      CYBERMAP_FPS: "${FPS:-15}"
+      CYBERMAP_PALETTE: "${PALETTE:-netrunner}"
+      CYBERMAP_MOTION: "${MOTION:-normal}"
+      CYBERMAP_SHOW_FEED: "${SHOW_FEED:-1}"
+      CYBERMAP_SHOW_GRID: "${SHOW_GRID:-1}"
+      CYBERMAP_SHOW_DAY_NIGHT: "${SHOW_DAY_NIGHT:-1}"
+      CYBERMAP_SCANLINES: "${SCANLINES:-1}"
+      CYBERMAP_JPEG_QUALITY: "${JPEG_QUALITY:-75}"
+      CYBERMAP_MAX_WIDTH: "${MAX_WIDTH:-1920}"
+      CYBERMAP_MAX_PIXELS: "${MAX_PIXELS:-2073600}"
+      CYBERMAP_MAX_STREAMS: "${MAX_STREAMS:-4}"
+      CYBERMAP_IDLE_SECONDS: "${IDLE_SECONDS:-8}"
+      CYBERMAP_FETCH_GEOIP: "${FETCH_GEOIP:-0}"
+      CYBERMAP_HOME_LABEL: "${HOME_LABEL:-FRANKFURT // DE}"
+      CYBERMAP_HOME_LAT: "${HOME_LAT:-50.1109}"
+      CYBERMAP_HOME_LON: "${HOME_LON:-8.6821}"
+    volumes:
+      - cybermap-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  cybermap-data:
+
+# CasaOS custom app metadata. CasaOS reads the service above and exposes it on
+# the mapped port; credentials and rendering options can be edited before or
+# after installation from the CasaOS UI / compose file.
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: cybermap
+  category: Utilities
+  author: xkill
+  developer: xkill
+  icon: https://raw.githubusercontent.com/overbost/CybernetLW/main/docs/icon.png
+  title:
+    en_us: Cybermap Live Wallpaper
+    it_it: Cybermap Live Wallpaper
+  tagline:
+    en_us: Live cyberpunk network map in your browser
+    it_it: Mappa di rete cyberpunk live nel browser
+  description:
+    en_us: >-
+      Real-time world map of network connections rendered in the browser with
+      authenticated access and automatic viewport resizing.
+    it_it: >-
+      Mappa mondiale in tempo reale delle connessioni di rete nel browser, con
+      accesso autenticato e ridimensionamento automatico in base alla finestra.
+  scheme: http
+  port_map: "8080"
+  index: /

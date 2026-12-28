@@ -1,9 +1,10 @@
 # CybernetLW — Cybermap Live Wallpaper
 
-A real-time, cyberpunk world-map wallpaper for **Noctalia**. Every TCP
-connection made by your machine is drawn as a glowing arc with animated data
-packets: cyan for inbound traffic, amber for outbound traffic, resolved to a
-city entirely offline.
+A real-time, cyberpunk world-map wallpaper for **Noctalia** — also available
+as an authenticated **web view / Docker image** for CasaOS or any browser.
+Every TCP connection made by your machine is drawn as a glowing arc with
+animated data packets: cyan for inbound traffic, amber for outbound traffic,
+resolved to a city entirely offline.
 
 ![Cybermap live wallpaper — demo mode preview](docs/preview.jpg)
 
@@ -36,6 +37,10 @@ bar and dock.
   `calm`, `normal` or `hyper` motion.
 - **Demo mode** — deterministic, dense synthetic global traffic (~5 events/s
   with bursts, simulated rates up to ~20 MB/s) for previews and screenshots.
+- **Browser / Docker mode** — the same renderer and telemetry served over an
+  authenticated HTTP page with adaptive MJPEG streaming that re-renders at the
+  exact browser viewport size (desktop, portrait phone, ultrawide), packaged
+  as a CasaOS-ready Docker image.
 - **Private by design** — no root, no packet capture, no online lookups, no
   telemetry. Everything stays on your machine.
 
@@ -140,6 +145,98 @@ bash scripts/uninstall.sh          # disable, stop, remove the plugin symlink
 bash scripts/uninstall.sh --purge  # also delete logs, data and the GeoIP database
 ```
 
+## Docker / CasaOS web mode
+
+The repository ships two independent release lines:
+
+| Release | Tag pattern | Artifacts |
+|---------|-------------|-----------|
+| Noctalia plugin | `noctalia-vX.Y.Z` | GitHub Release with `cybermap-noctalia-X.Y.Z.zip` |
+| Docker / CasaOS | `docker-vX.Y.Z` | Multi-arch (amd64 + arm64) image `ghcr.io/overbost/cybernetlw:X.Y.Z` and `:latest`, plus `docker-compose.yml` on the release |
+
+The web mode reuses the same renderer, palettes, day/night terminator, demo
+mode, signal feed and HUD as the Noctalia wallpaper. It adds:
+
+- HTTP Basic Auth on `/`, `/stream.mjpg`, `/snapshot.jpg` (only `/healthz` is
+  public, for Docker health checks).
+- A responsive full-viewport page that measures the browser window (up to a
+  capped DPR), debounces resizes and reconnects the MJPEG stream at the new
+  aspect ratio. The server renders natively at that size with portrait/square
+  stacked HUD layouts and an ultrawide map, clamped by `MAX_WIDTH` and
+  `MAX_PIXELS`; identical sizes share one renderer and idle streams are freed.
+- Configurable telemetry: `DEMO_MODE=1` (default in the container, because a
+  container only sees its own network namespace) or `DEMO_MODE=0` for live
+  sockets inside the container.
+
+### CasaOS
+
+1. Open *CasaOS → App Store → + (Install a custom app) → Import*.
+2. Paste the contents of [`docker-compose.yml`](docker-compose.yml), or upload
+   it. Edit `CYBERMAP_USER` and especially `CYBERMAP_PASSWORD` in the
+   environment before installing (the default `changeme` is a placeholder).
+3. Set `HOME_LABEL`, `HOME_LAT`, `HOME_LON` to your location if you want the
+   home node to reflect where you are (public defaults point to Frankfurt).
+4. Install and open the app on the mapped port (default `8080`).
+
+The image is public on GHCR: `ghcr.io/overbost/cybernetlw:latest`.
+
+### Docker Compose / Docker CLI
+
+```bash
+cp .env.example .env
+# edit CYBERMAP_USER and CYBERMAP_PASSWORD in .env
+docker compose up -d
+```
+
+Or without compose:
+
+```bash
+docker run -d --name cybermap --restart unless-stopped \
+  -p 8080:8080 \
+  -e CYBERMAP_USER=admin \
+  -e CYBERMAP_PASSWORD='change-this-password' \
+  -e CYBERMAP_DEMO_MODE=1 \
+  -e CYBERMAP_HOME_LABEL='FRANKFURT // DE' \
+  -e CYBERMAP_HOME_LAT=50.1109 -e CYBERMAP_HOME_LON=8.6821 \
+  -v cybermap-data:/data \
+  ghcr.io/overbost/cybernetlw:latest
+```
+
+Open `http://<host>:8080/` and log in with the configured credentials. The
+container runs as a non-root user; `/data` is a persistent volume for the
+offline GeoIP database (`FETCH_GEOIP=1` downloads it on first start) and other
+runtime state. A credentials file can be mounted and referenced with
+`CYBERMAP_PASSWORD_FILE` instead of putting the password in the environment.
+
+To run the web server locally from a checkout (no Docker):
+
+```bash
+CYBERMAP_AUTH=on CYBERMAP_USER=admin CYBERMAP_PASSWORD='change-this-password' \
+CYBERMAP_DEMO_MODE=1 CYBERMAP_FPS=15 \
+python3 -B scripts/cybermap_web.py --plugin-dir . --data-dir /tmp/cybermap --port 8080
+```
+
+### Web server environment variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CYBERMAP_WEB_HOST` / `CYBERMAP_WEB_PORT` | `0.0.0.0` / `8080` | Bind address and port. |
+| `CYBERMAP_AUTH` | `on` | `on` enforces HTTP Basic Auth; `off` disables it (trusted LAN only). |
+| `CYBERMAP_USER` | `admin` | Login username (no `:` allowed). |
+| `CYBERMAP_PASSWORD` | `changeme` (Dockerfile), unset locally | Login password. Required when auth is on; server refuses to start without it. `CYBERMAP_PASSWORD_FILE` is also supported. |
+| `CYBERMAP_DEMO_MODE` | `1` (Docker) / `0` locally | `1` synthetic demo traffic, `0` live container sockets. |
+| `CYBERMAP_WIDTH`, `CYBERMAP_HEIGHT`, `CYBERMAP_FPS` | `1920`, `1080`, `15` in Docker | Default stream size and frame rate. |
+| `CYBERMAP_PALETTE`, `CYBERMAP_MOTION` | `netrunner`, `normal` | Same values as the plugin settings. |
+| `CYBERMAP_SHOW_FEED`, `CYBERMAP_SHOW_GRID`, `CYBERMAP_SHOW_DAY_NIGHT`, `CYBERMAP_SCANLINES` | `1` | HUD/map toggles (`1`/`0`). |
+| `CYBERMAP_HOME_LABEL`, `CYBERMAP_HOME_LAT`, `CYBERMAP_HOME_LON` | `FRANKFURT // DE`, `50.1109`, `8.6821` | Home node location. |
+| `CYBERMAP_JPEG_QUALITY` | `75` | MJPEG / snapshot quality (20–95). |
+| `CYBERMAP_MAX_WIDTH`, `CYBERMAP_MAX_PIXELS` | `1920`, `2073600` | Render-size clamp for browser requests. |
+| `CYBERMAP_MAX_STREAMS`, `CYBERMAP_IDLE_SECONDS` | `4`, `8` | Distinct live stream sizes kept and idle timeout. |
+| `CYBERMAP_FETCH_GEOIP` | `0` | `1` downloads DB-IP City Lite into the `/data` volume at startup. |
+
+Endpoints: `/` (page), `/stream.mjpg?w=&h=` (adaptive MJPEG), `/snapshot.jpg?w=&h=`
+(single JPEG), `/healthz` (public JSON health probe).
+
 ## Settings
 
 All options live in *Noctalia → Settings → Plugins → Cybermap Live Wallpaper*.
@@ -181,8 +278,10 @@ python3 -B -m unittest discover -s tests
 ```
 
 The tests cover config/geometry/formatting, `ss` and `/proc/net/dev` parsing,
-telemetry deltas and the demo generator, MMDB lookups, renderer behaviour and
-the pixel-stream wire protocol. A real DB-IP database at
+telemetry deltas and the demo generator, MMDB lookups, renderer behaviour
+(including portrait/square/ultrawide responsive layouts), the pixel-stream
+wire protocol, and the web server (auth, clamping, snapshots and MJPEG
+streaming). A real DB-IP database at
 `/tmp/opencode/geo/dbip-city-lite.mmdb` (or `CYBERMAP_TEST_MMDB`) enables the
 optional live lookup test.
 
@@ -197,14 +296,20 @@ cybermap/              Python companion
   network.py           ss / proc telemetry, NetworkSource, DemoSource
   render.py            cairo renderer (static base + animated layers + HUD)
   server.py            pixel-stream frame server (SOCK_SEQPACKET + memfd)
+  web.py               authenticated HTTP/MJPEG server for browser/Docker mode
   geo.py, geoip.py     map projection, GeoJSON loading, MMDB resolver
   config.py, palettes.py, fonts.py
-scripts/               launcher, GeoIP downloader, install/uninstall, entrypoint
+scripts/               launcher, GeoIP downloader, install/uninstall, entrypoint,
+                       package-noctalia.sh, cybermap_web.py
+Dockerfile             Debian bookworm-slim web image (non-root, healthcheck)
+docker-compose.yml     CasaOS-compatible compose file (x-casaos metadata)
+docker-entrypoint.sh   optional GeoIP download + exec
 assets/                bundled fonts (OFL) and Natural Earth GeoJSON
 vendor/                maxminddb 3.3.0 (Apache 2.0)
 translations/          English and Italian plugin strings
-tests/                 unit and protocol tests
-docs/                  README preview image
+tests/                 unit, protocol and web server tests
+docs/                  README preview image and CasaOS icon
+.github/workflows/     tests, Noctalia release, Docker multi-arch release
 ```
 
 ## Logs and troubleshooting
@@ -249,6 +354,21 @@ Common issues:
 - No data leaves the machine: geolocation uses a local database file and the
   renderer makes no network requests while running.
 - Logs and feed data live locally under your state directory.
+
+## Releases
+
+- **Noctalia plugin** — tagged `noctalia-vX.Y.Z` (for example
+  `noctalia-v0.2.0`); the workflow builds `cybermap-noctalia-X.Y.Z.zip` with
+  `scripts/package-noctalia.sh` and attaches it to the GitHub Release.
+- **Docker / CasaOS** — tagged `docker-vX.Y.Z` (for example
+  `docker-v0.2.0`); the workflow validates the tag against `cybermap.__version__`,
+  builds and pushes the multi-arch image (`linux/amd64`, `linux/arm64`) to
+  `ghcr.io/overbost/cybernetlw` with both `X.Y.Z` and `latest` tags, and
+  attaches `docker-compose.yml` to the GitHub Release. Pushes to `main` also
+  refresh the `:edge` image tag.
+
+The version lives in `cybermap/__init__.py` and `plugin.toml`; bump both and
+create the two tags to publish both release lines.
 
 ## Credits and licences
 
