@@ -10,7 +10,7 @@
 # - healthcheck follows CYBERMAP_WEB_PORT if overridden in CasaOS.
 #
 # Build from the repository root:
-#   docker build -f docker/Dockerfile.casaos -t ghcr.io/overbost/cybernetlw:casaos .
+#   docker build -f docker/casaos/Dockerfile -t ghcr.io/overbost/cybernetlw:casaos .
 FROM debian:bookworm-slim
 
 LABEL org.opencontainers.image.title="CybernetLW (CasaOS)" \
@@ -82,7 +82,7 @@ COPY cybermap ./cybermap
 COPY vendor ./vendor
 COPY assets ./assets
 COPY docker/scripts/cybermap_web.py docker/scripts/fetch-geoip.sh ./scripts/
-COPY docker/casaos-entrypoint.sh /usr/local/bin/cybermap-entrypoint
+COPY docker/casaos/entrypoint.sh /usr/local/bin/cybermap-entrypoint
 
 RUN chmod +x /app/scripts/cybermap_web.py /app/scripts/fetch-geoip.sh /usr/local/bin/cybermap-entrypoint
 

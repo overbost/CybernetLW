@@ -33,7 +33,7 @@ services:
       CYBERMAP_HOME_LABEL: "${HOME_LABEL:-FRANKFURT // DE}"
       CYBERMAP_HOME_LAT: "${HOME_LAT:-50.1109}"
       CYBERMAP_HOME_LON: "${HOME_LON:-8.6821}"
-      # --- CasaOS extras (used by docker/Dockerfile.casaos) ----------------
+      # --- CasaOS extras (used by docker/casaos/Dockerfile) ----------------
       PUID: "${PUID:-1000}"
       PGID: "${PGID:-1000}"
       TZ: "${TZ:-UTC}"

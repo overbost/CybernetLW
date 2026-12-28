@@ -191,7 +191,7 @@ running compose / importing into CasaOS.
 
 ### Dockerfile specifico per CasaOS
 
-`docker/Dockerfile.casaos` è una variante pensata per CasaOS:
+`docker/casaos/Dockerfile` è una variante pensata per CasaOS:
 
 - supporta `PUID`, `PGID` e `TZ` (convenzione delle app CasaOS); all'avvio
   l'entrypoint prepara `/data` e corregge i permessi, così i bind mount tipo
@@ -206,7 +206,7 @@ running compose / importing into CasaOS.
 Build dalla radice del repository:
 
 ```bash
-docker build -f docker/Dockerfile.casaos -t ghcr.io/overbost/cybernetlw:casaos .
+docker build -f docker/casaos/Dockerfile -t ghcr.io/overbost/cybernetlw:casaos .
 ```
 
 Uso con il compose di questo repo (impostando il tag locale `casaos`):
@@ -376,7 +376,7 @@ noctalia/              Noctalia plugin release tree (self-contained plugin root)
   cybermap/ assets/ vendor/ -> symlinks to the shared core for local installs
 docker/                Docker / CasaOS release tree
   Dockerfile           Debian bookworm-slim web image (non-root, healthcheck)
-  Dockerfile.casaos    CasaOS variant (PUID/PGID/TZ, root entrypoint + gosu drop)
+  casaos/              CasaOS variant (plain Dockerfile, PUID/PGID/TZ, gosu drop)
   docker-compose.yml   CasaOS-compatible compose file (x-casaos metadata)
   docker-entrypoint.sh optional GeoIP download + exec
   .env.example         documented compose variables
