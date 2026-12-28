@@ -7,6 +7,7 @@ import http.client
 import io
 import json
 import os
+import socket
 import sys
 import tempfile
 import threading
@@ -34,6 +35,7 @@ from cybermap.web import (
     create_server,
     load_config,
     load_settings,
+    main as web_main,
     normalize_viewport_size,
     parse_args,
 )
@@ -149,6 +151,32 @@ class AuthAndSettingsTests(unittest.TestCase):
         self.assertEqual(cfg.home_label, "TEST // XX")
         self.assertAlmostEqual(cfg.home_lat, 1.5)
         self.assertAlmostEqual(cfg.home_lon, 2.5)
+
+
+    def test_port_in_use_reports_configuration_error(self):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        port = sock.getsockname()[1]
+        try:
+            with tempfile.TemporaryDirectory(prefix="cybermap-port-test-") as data:
+                with self.assertLogs("cybermap.web", level="ERROR") as logs:
+                    rc = web_main(
+                        [
+                            "--plugin-dir", str(ROOT),
+                            "--data-dir", data,
+                            "--host", "127.0.0.1",
+                            "--port", str(port),
+                            "--no-auth",
+                            "--demo",
+                        ]
+                    )
+            self.assertEqual(rc, 2)
+            self.assertTrue(any("cannot listen" in line for line in logs.output))
+            self.assertTrue(any(str(port) in line for line in logs.output))
+        finally:
+            sock.close()
 
 
 class ViewportTests(unittest.TestCase):

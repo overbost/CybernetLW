@@ -184,7 +184,9 @@ da importare è [`docker/casaos/cybermap.yml`](docker/casaos/cybermap.yml):
    `docker load -i ...`), che crea i tag
    `ghcr.io/overbost/cybernetlw:latest` e `:0.2.0`.
 2. Apri *CasaOS → App Store → + (Install a custom app) → Import* e carica
-   `docker/casaos/cybermap.yml`.
+   `docker/casaos/cybermap.yml`. Se la porta host `8080` è già occupata, cambia
+   la prima porta in `ports` (es. `"18080:8080"`) e `port_map` in `x-casaos`
+   prima di importare.
 3. Prima di installare cambia `CYBERMAP_PASSWORD` (default `changeme`) e,
    se vuoi, `HOME_LABEL`, `HOME_LAT`, `HOME_LON`, `TZ`, `PUID`, `PGID`.
 4. Installa e apri l'app sulla porta mappata (default `8080`).
@@ -252,6 +254,12 @@ CYBERMAP_AUTH=on CYBERMAP_USER=admin CYBERMAP_PASSWORD='change-this-password' \
 CYBERMAP_DEMO_MODE=1 CYBERMAP_FPS=15 \
 python3 -B docker/scripts/cybermap_web.py --plugin-dir . --data-dir /tmp/cybermap --port 8080
 ```
+
+The listening port is configurable with `--port N` or `CYBERMAP_WEB_PORT=N`
+(default `8080`); if the port is already in use the server logs a clear
+configuration error and exits with code 2 instead of a traceback. With Docker
+Compose change the host side of the port mapping (`WEB_PORT` in `.env`, or the
+left number in CasaOS `ports`, e.g. `"18080:8080"`).
 
 ### Portainer (offline image import)
 

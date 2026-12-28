@@ -1021,7 +1021,18 @@ def build_application(
     elif not cfg.demo_mode:
         logger.warning("geoip: database not found (run scripts/fetch-geoip.sh); showing raw IPs only")
     app = WebApplication(cfg, settings, plugin_dir, data_dir, resolver)
-    server = create_server(app)
+    try:
+        server = create_server(app)
+    except OSError as exc:
+        try:
+            resolver.close()
+        except Exception:
+            pass
+        reason = exc.strerror or str(exc)
+        raise ValueError(
+            f"cannot listen on {settings.host}:{settings.port} ({reason}); "
+            "set --port or CYBERMAP_WEB_PORT to a free port"
+        ) from exc
     return app, server
 
 

@@ -13,6 +13,8 @@ services:
     container_name: cybermap
     restart: unless-stopped
     ports:
+      # PORTA HOST : PORTA CONTENITORE. Se la 8080 è già occupata sull'host,
+      # cambia SOLO il numero a sinistra (es. "18080:8080").
       - "8080:8080"
     environment:
       # CasaOS ownership/timezone (used by the CasaOS Dockerfile image)
@@ -82,5 +84,6 @@ x-casaos:
       Mappa mondiale in tempo reale delle connessioni di rete nel browser, con
       accesso autenticato e ridimensionamento automatico in base alla finestra.
   scheme: http
+  # Porta mostrata nei link CasaOS: allineala alla porta host qui sopra se la cambi.
   port_map: "8080"
   index: /
