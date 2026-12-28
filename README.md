@@ -170,9 +170,11 @@ mode, signal feed and HUD as the Noctalia wallpaper. It adds:
   aspect ratio. The server renders natively at that size with portrait/square
   stacked HUD layouts and an ultrawide map, clamped by `MAX_WIDTH` and
   `MAX_PIXELS`; identical sizes share one renderer and idle streams are freed.
-- Configurable telemetry: `DEMO_MODE=1` (default in the container, because a
-  container only sees its own network namespace) or `DEMO_MODE=0` for live
-  sockets inside the container.
+- Configurable telemetry: the Compose files use `network_mode: host` with
+  `CYBERMAP_DEMO_MODE=0` so the container sees all connections of the server
+  host (`DEMO_MODE=1` enables synthetic demo traffic instead).
+- Configurable listen port in host-network mode via `CYBERMAP_WEB_PORT`
+  (change it when `8080` is already in use on the host).
 
 ### CasaOS
 
@@ -184,15 +186,20 @@ da importare è [`docker/casaos/cybermap.yml`](docker/casaos/cybermap.yml):
    `docker load -i ...`), che crea i tag
    `ghcr.io/overbost/cybernetlw:latest` e `:0.2.0`.
 2. Apri *CasaOS → App Store → + (Install a custom app) → Import* e carica
-   `docker/casaos/cybermap.yml`. Se la porta host `8080` è già occupata, cambia
-   la prima porta in `ports` (es. `"18080:8080"`) e `port_map` in `x-casaos`
-   prima di importare.
-3. Prima di installare cambia `CYBERMAP_PASSWORD` (default `changeme`) e,
+   `docker/casaos/cybermap.yml`.
+3. Il file usa `network_mode: host` per vedere tutto il traffico del server
+   (`CYBERMAP_DEMO_MODE: "0"`): **non** contiene `ports:`, perché in host mode
+   la porta si configura con `CYBERMAP_WEB_PORT`. Il default è `8080`; se è
+   già occupata sulla macchina cambia `CYBERMAP_WEB_PORT` (es. `"18080"`) e
+   allinea `port_map` in `x-casaos` allo stesso valore. L'immagine supporta già
+   `CYBERMAP_WEB_PORT` e l'healthcheck segue quel valore.
+4. Prima di installare cambia `CYBERMAP_PASSWORD` (default `changeme`) e,
    se vuoi, `HOME_LABEL`, `HOME_LAT`, `HOME_LON`, `TZ`, `PUID`, `PGID`.
-4. Installa e apri l'app sulla porta mappata (default `8080`).
+5. Installa e apri `http://<IP-del-server>:<CYBERMAP_WEB_PORT>`.
 
 `docker/casaos/Dockerfile` è la variante CasaOS **completamente autonoma**
-(nessun file esterno: l'entrypoint è incorporato nel Dockerfile):
+(nessun file esterno: l'entrypoint è incorporato nel Dockerfile) ed è quella
+usata dagli archivi immagine della release:
 
 - supporta `PUID`, `PGID` e `TZ`; prepara `/data` e corregge i permessi per i
   bind mount tipo `/DATA/AppData/cybermap/data:/data`, poi esegue il server
@@ -207,14 +214,15 @@ usato da `docker/casaos/cybermap.yml`):
 docker build -f docker/casaos/Dockerfile -t ghcr.io/overbost/cybernetlw:latest .
 ```
 
-In alternativa, con bind mount tipico CasaOS:
+In alternativa, con bind mount tipico CasaOS e `network_mode: host`:
 
 ```bash
 docker run -d --name cybermap --restart unless-stopped \
-  -p 8080:8080 \
+  --network host \
   -e PUID=1000 -e PGID=1000 -e TZ=Europe/Rome \
+  -e CYBERMAP_WEB_PORT=18080 \
   -e CYBERMAP_USER=admin -e CYBERMAP_PASSWORD='change-this-password' \
-  -e CYBERMAP_DEMO_MODE=1 \
+  -e CYBERMAP_DEMO_MODE=0 \
   -v /DATA/AppData/cybermap/data:/data \
   ghcr.io/overbost/cybernetlw:latest
 ```
@@ -223,29 +231,35 @@ docker run -d --name cybermap --restart unless-stopped \
 
 ```bash
 cp docker/.env.example docker/.env
-# edit CYBERMAP_USER and CYBERMAP_PASSWORD in docker/.env
+# edit CYBERMAP_USER, CYBERMAP_PASSWORD and CYBERMAP_WEB_PORT in docker/.env
 docker compose -f docker/docker-compose.yml up -d
 ```
+
+`docker/docker-compose.yml` also uses `network_mode: host` so the map sees all
+host connections; the port is `CYBERMAP_WEB_PORT` (default `8080`). Set
+`DEMO_MODE=1` in `docker/.env` for synthetic demo traffic.
 
 Or without compose:
 
 ```bash
 docker run -d --name cybermap --restart unless-stopped \
-  -p 8080:8080 \
+  --network host \
+  -e CYBERMAP_WEB_PORT=18080 \
   -e CYBERMAP_USER=admin \
   -e CYBERMAP_PASSWORD='change-this-password' \
-  -e CYBERMAP_DEMO_MODE=1 \
+  -e CYBERMAP_DEMO_MODE=0 \
   -e CYBERMAP_HOME_LABEL='FRANKFURT // DE' \
   -e CYBERMAP_HOME_LAT=50.1109 -e CYBERMAP_HOME_LON=8.6821 \
   -v cybermap-data:/data \
   ghcr.io/overbost/cybernetlw:latest
 ```
 
-Open `http://<host>:8080/` and log in with the configured credentials. The
-container runs as a non-root user; `/data` is a persistent volume for the
-offline GeoIP database (`FETCH_GEOIP=1` downloads it on first start) and other
-runtime state. A credentials file can be mounted and referenced with
-`CYBERMAP_PASSWORD_FILE` instead of putting the password in the environment.
+Open `http://<host>:<CYBERMAP_WEB_PORT>/` (default `8080`) and log in with
+the configured credentials. The container runs the server as a non-root user;
+`/data` is a persistent volume for the offline GeoIP database (`FETCH_GEOIP=1`
+downloads it on first start) and other runtime state. A credentials file can
+be mounted and referenced with `CYBERMAP_PASSWORD_FILE` instead of putting the
+password in the environment.
 
 To run the web server locally from a checkout (no Docker):
 
@@ -257,9 +271,11 @@ python3 -B docker/scripts/cybermap_web.py --plugin-dir . --data-dir /tmp/cyberma
 
 The listening port is configurable with `--port N` or `CYBERMAP_WEB_PORT=N`
 (default `8080`); if the port is already in use the server logs a clear
-configuration error and exits with code 2 instead of a traceback. With Docker
-Compose change the host side of the port mapping (`WEB_PORT` in `.env`, or the
-left number in CasaOS `ports`, e.g. `"18080:8080"`).
+configuration error and exits with code 2 instead of a traceback. In Docker /
+CasaOS host-network mode there is no `ports:` mapping: change
+`CYBERMAP_WEB_PORT` in the YAML or `docker/.env` (for example `18080`) and
+align `x-casaos.port_map`; the container healthcheck follows
+`CYBERMAP_WEB_PORT` automatically.
 
 ### Portainer (offline image import)
 
@@ -276,8 +292,9 @@ import to finish. The archive contains both tags
 so the stack in `docker/docker-compose.yml` uses the imported image without
 pulling from a registry. Then create a new Stack in Portainer using the
 `docker-compose.yml` attached to the release (or from `docker/`) and set
-`CYBERMAP_USER`, `CYBERMAP_PASSWORD` and optionally `HOME_LABEL`, `HOME_LAT`,
-`HOME_LON`.
+`CYBERMAP_USER`, `CYBERMAP_PASSWORD`, `CYBERMAP_WEB_PORT` (if `8080` is busy)
+and optionally `HOME_LABEL`, `HOME_LAT`, `HOME_LON`. Both the release archives
+and the compose files use host-network mode with live host telemetry.
 
 From the CLI the same archive can be loaded with:
 
@@ -297,11 +314,11 @@ bash scripts/package-docker-image.sh --platform linux/arm64
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CYBERMAP_WEB_HOST` / `CYBERMAP_WEB_PORT` | `0.0.0.0` / `8080` | Bind address and port. |
+| `CYBERMAP_WEB_HOST` / `CYBERMAP_WEB_PORT` | `0.0.0.0` / `8080` | Bind address and listen port (host-network port on the host). |
 | `CYBERMAP_AUTH` | `on` | `on` enforces HTTP Basic Auth; `off` disables it (trusted LAN only). |
 | `CYBERMAP_USER` | `admin` | Login username (no `:` allowed). |
 | `CYBERMAP_PASSWORD` | `changeme` (Dockerfile), unset locally | Login password. Required when auth is on; server refuses to start without it. `CYBERMAP_PASSWORD_FILE` is also supported. |
-| `CYBERMAP_DEMO_MODE` | `1` (Docker) / `0` locally | `1` synthetic demo traffic, `0` live container sockets. |
+| `CYBERMAP_DEMO_MODE` | `0` (Compose host mode) / image `1` | `1` synthetic demo traffic, `0` live host network sockets. |
 | `CYBERMAP_WIDTH`, `CYBERMAP_HEIGHT`, `CYBERMAP_FPS` | `1920`, `1080`, `15` in Docker | Default stream size and frame rate. |
 | `CYBERMAP_PALETTE`, `CYBERMAP_MOTION` | `netrunner`, `normal` | Same values as the plugin settings. |
 | `CYBERMAP_SHOW_FEED`, `CYBERMAP_SHOW_GRID`, `CYBERMAP_SHOW_DAY_NIGHT`, `CYBERMAP_SCANLINES` | `1` | HUD/map toggles (`1`/`0`). |
@@ -375,8 +392,8 @@ noctalia/              Noctalia plugin release tree (self-contained plugin root)
 docker/                Docker / CasaOS release tree
   Dockerfile           Debian bookworm-slim web image (non-root, healthcheck)
   casaos/Dockerfile    standalone CasaOS image (inline entrypoint, PUID/PGID/TZ)
-  casaos/cybermap.yml  single CasaOS-importable Compose YAML (x-casaos metadata)
-  docker-compose.yml   Docker Compose file (x-casaos metadata)
+  casaos/cybermap.yml  CasaOS-importable Compose YAML (host network, x-casaos)
+  docker-compose.yml   Docker Compose file (host network, x-casaos metadata)
   docker-entrypoint.sh optional GeoIP download + exec
   .env.example         documented compose variables
   icon.png             CasaOS app icon
@@ -448,7 +465,8 @@ Common issues:
   to the GitHub Release. Install with `bash noctalia/scripts/install.sh`.
 - **Docker / CasaOS** — tagged `docker-vX.Y.Z` (for example
   `docker-v0.2.0`); `scripts/package-docker-image.sh` builds the image from
-  `docker/Dockerfile` and saves Portainer archives, while the CI workflow
+  `docker/casaos/Dockerfile` (override with `--dockerfile`) and saves
+  Portainer archives, while the CI workflow
   validates the tag against `cybermap.__version__`, builds and pushes the
   multi-arch image (`linux/amd64`, `linux/arm64`) to `ghcr.io/overbost/cybernetlw`
   with both `X.Y.Z` and `latest` tags, and attaches `docker/docker-compose.yml`

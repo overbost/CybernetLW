@@ -74,7 +74,7 @@ EXPOSE 8080
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD curl -fsS "http://127.0.0.1:8080/healthz" >/dev/null || exit 1
+    CMD curl -fsS "http://127.0.0.1:${CYBERMAP_WEB_PORT:-8080}/healthz" >/dev/null || exit 1
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/cybermap-entrypoint"]
 CMD ["python3", "-B", "/app/scripts/cybermap_web.py", "--plugin-dir", "/app", "--data-dir", "/data"]

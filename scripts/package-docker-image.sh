@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
 # Build the Docker/CasaOS release image and save a Portainer-importable archive.
-# Usage: scripts/package-docker-image.sh [--platform linux/amd64] [output-dir]
+# Usage: scripts/package-docker-image.sh [--platform linux/amd64] [--dockerfile PATH] [output-dir]
 # Output: dist/cybernetlw-docker-<version>-<arch>.tar.gz
+# Defaults to docker/casaos/Dockerfile (PUID/PGID/TZ support, port-aware
+# healthcheck); pass --dockerfile docker/Dockerfile for the minimal image.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLATFORM="linux/amd64"
+DOCKERFILE="docker/casaos/Dockerfile"
 OUT_DIR=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --platform)
       PLATFORM="${2:?platform required}"
+      shift 2
+      ;;
+    --dockerfile)
+      DOCKERFILE="${2:?dockerfile required}"
       shift 2
       ;;
     -h|--help)
@@ -45,10 +52,14 @@ esac
 IMAGE="ghcr.io/overbost/cybernetlw"
 mkdir -p "$OUT_DIR"
 ARCHIVE="$OUT_DIR/cybernetlw-docker-${ARCH}-${VERSION}.tar.gz"
+case "$DOCKERFILE" in
+  /*) ;;
+  *) DOCKERFILE="$ROOT/$DOCKERFILE" ;;
+esac
 
-echo "Building ${IMAGE}:${VERSION} (${PLATFORM}) from docker/Dockerfile ..."
+echo "Building ${IMAGE}:${VERSION} (${PLATFORM}) from ${DOCKERFILE#$ROOT/} ..."
 docker buildx build --platform "$PLATFORM" --load \
-  -f "$ROOT/docker/Dockerfile" \
+  -f "$DOCKERFILE" \
   -t "${IMAGE}:${VERSION}" \
   -t "${IMAGE}:latest" \
   "$ROOT"

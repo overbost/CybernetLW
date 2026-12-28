@@ -5,6 +5,12 @@
 # - load the attached Portainer archive first (docker load / Portainer -> Images -> Import),
 #   or build it from docker/casaos/Dockerfile.
 #
+# Network: host mode, so the container sees all connections on the host
+# (CYBERMAP_DEMO_MODE=0). There is NO "ports:" mapping in host mode; configure
+# the listening port with CYBERMAP_WEB_PORT below instead. If 8080 is already
+# in use on the host, change CYBERMAP_WEB_PORT (e.g. "18080") and x-casaos
+# port_map to the same value; the image already supports CYBERMAP_WEB_PORT.
+#
 # IMPORTANT: change CYBERMAP_PASSWORD below before importing, and set
 # HOME_LABEL / HOME_LAT / HOME_LON if you want your own home node.
 services:
@@ -12,11 +18,15 @@ services:
     image: ghcr.io/overbost/cybernetlw:latest
     container_name: cybermap
     restart: unless-stopped
-    ports:
-      # PORTA HOST : PORTA CONTENITORE. Se la 8080 è già occupata sull'host,
-      # cambia SOLO il numero a sinistra (es. "18080:8080").
-      - "8080:8080"
+    # Host network: no ports mapping, the server listens directly on the host
+    # network stack and sees all host connections for live telemetry.
+    network_mode: host
     environment:
+      # --- Web server (host network: set the listen port here) -----------
+      # Change CYBERMAP_WEB_PORT if 8080 is already in use on the host
+      # (e.g. "18080") and align x-casaos.port_map below.
+      CYBERMAP_WEB_HOST: "0.0.0.0"
+      CYBERMAP_WEB_PORT: "8080"
       # CasaOS ownership/timezone (used by the CasaOS Dockerfile image)
       PUID: "1000"
       PGID: "1000"
@@ -26,8 +36,8 @@ services:
       CYBERMAP_USER: "admin"
       CYBERMAP_PASSWORD: "changeme"        # <-- CAMBIA QUESTA PASSWORD
       # --- Telemetry / rendering ---
-      # 1 = synthetic demo traffic, 0 = live traffic visible in the container
-      CYBERMAP_DEMO_MODE: "1"
+      # 0 = real host connections (network_mode: host), 1 = synthetic demo traffic
+      CYBERMAP_DEMO_MODE: "0"
       CYBERMAP_WIDTH: "1920"
       CYBERMAP_HEIGHT: "1080"
       CYBERMAP_FPS: "15"
@@ -49,7 +59,9 @@ services:
     volumes:
       - cybermap-data:/data
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      # $$ defers the variable expansion to the container runtime, so the
+      # healthcheck follows CYBERMAP_WEB_PORT automatically.
+      test: ["CMD-SHELL", "curl -fsS \"http://127.0.0.1:$${CYBERMAP_WEB_PORT:-8080}/healthz\" >/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       start_period: 15s
@@ -84,6 +96,6 @@ x-casaos:
       Mappa mondiale in tempo reale delle connessioni di rete nel browser, con
       accesso autenticato e ridimensionamento automatico in base alla finestra.
   scheme: http
-  # Porta mostrata nei link CasaOS: allineala alla porta host qui sopra se la cambi.
+  # Porta mostrata nei link CasaOS: deve corrispondere a CYBERMAP_WEB_PORT.
   port_map: "8080"
   index: /

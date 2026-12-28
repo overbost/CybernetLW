@@ -1,20 +1,23 @@
+# Host-network deployment: the container shares the host network stack, sees
+# all host connections for live telemetry and listens directly on the host.
+# Configure the port with CYBERMAP_WEB_PORT (e.g. 18080 if 8080 is busy);
+# do NOT add a "ports:" mapping in host mode (Docker ignores it).
 services:
   cybermap:
     image: ghcr.io/overbost/cybernetlw:${CYBERMAP_TAG:-latest}
     container_name: cybermap
     restart: unless-stopped
-    ports:
-      - "${WEB_PORT:-8080}:8080"
+    network_mode: host
     environment:
+      CYBERMAP_WEB_HOST: "0.0.0.0"
+      CYBERMAP_WEB_PORT: "${CYBERMAP_WEB_PORT:-8080}"
       # --- Access control (Basic Auth) -----------------------------------
       CYBERMAP_AUTH: "${CYBERMAP_AUTH:-on}"
       CYBERMAP_USER: "${CYBERMAP_USER:-admin}"
       CYBERMAP_PASSWORD: "${CYBERMAP_PASSWORD:-changeme}"
       # --- Telemetry / rendering -----------------------------------------
-      # 1 = synthetic demo traffic (default: containers only see their own
-      # network namespace); 0 = live container traffic, or host traffic with
-      # network_mode: host.
-      CYBERMAP_DEMO_MODE: "${DEMO_MODE:-1}"
+      # 0 = live host network traffic (host mode), 1 = synthetic demo traffic
+      CYBERMAP_DEMO_MODE: "${DEMO_MODE:-0}"
       CYBERMAP_WIDTH: "${WIDTH:-1920}"
       CYBERMAP_HEIGHT: "${HEIGHT:-1080}"
       CYBERMAP_FPS: "${FPS:-15}"
@@ -40,7 +43,7 @@ services:
     volumes:
       - cybermap-data:/data
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      test: ["CMD-SHELL", "curl -fsS \"http://127.0.0.1:$${CYBERMAP_WEB_PORT:-8080}/healthz\" >/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       start_period: 15s
@@ -77,5 +80,6 @@ x-casaos:
       Mappa mondiale in tempo reale delle connessioni di rete nel browser, con
       accesso autenticato e ridimensionamento automatico in base alla finestra.
   scheme: http
+  # Keep this aligned with CYBERMAP_WEB_PORT when you change the listen port.
   port_map: "8080"
   index: /
