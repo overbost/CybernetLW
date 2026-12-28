@@ -189,6 +189,44 @@ The published image is `ghcr.io/overbost/cybernetlw:latest` (also versioned as
 a checkout with `docker build -f docker/Dockerfile -t ghcr.io/overbost/cybernetlw:latest .` before
 running compose / importing into CasaOS.
 
+### Dockerfile specifico per CasaOS
+
+`docker/Dockerfile.casaos` è una variante pensata per CasaOS:
+
+- supporta `PUID`, `PGID` e `TZ` (convenzione delle app CasaOS); all'avvio
+  l'entrypoint prepara `/data` e corregge i permessi, così i bind mount tipo
+  `/DATA/AppData/cybermap/data:/data` funzionano, poi lascia i privilegi
+  all'utente non-root `cybermap` tramite `gosu`;
+- include `tzdata`, quindi `TZ=Europe/Rome` ecc. cambia davvero orologio e data
+  nell'HUD;
+- l'healthcheck segue `CYBERMAP_WEB_PORT` se cambi la porta interna;
+- tutte le altre variabili (`CYBERMAP_USER`, `CYBERMAP_PASSWORD`, `DEMO_MODE`,
+  palette, home node, qualità JPEG, limiti stream) sono identiche.
+
+Build dalla radice del repository:
+
+```bash
+docker build -f docker/Dockerfile.casaos -t ghcr.io/overbost/cybernetlw:casaos .
+```
+
+Uso con il compose di questo repo (impostando il tag locale `casaos`):
+
+```bash
+CYBERMAP_TAG=casaos docker compose -f docker/docker-compose.yml up -d
+```
+
+Oppure esempio `docker run` con bind mount tipico di CasaOS:
+
+```bash
+docker run -d --name cybermap --restart unless-stopped \
+  -p 8080:8080 \
+  -e PUID=1000 -e PGID=1000 -e TZ=Europe/Rome \
+  -e CYBERMAP_USER=admin -e CYBERMAP_PASSWORD='change-this-password' \
+  -e CYBERMAP_DEMO_MODE=1 \
+  -v /DATA/AppData/cybermap/data:/data \
+  ghcr.io/overbost/cybernetlw:casaos
+```
+
 ### Docker Compose / Docker CLI
 
 ```bash
@@ -338,6 +376,7 @@ noctalia/              Noctalia plugin release tree (self-contained plugin root)
   cybermap/ assets/ vendor/ -> symlinks to the shared core for local installs
 docker/                Docker / CasaOS release tree
   Dockerfile           Debian bookworm-slim web image (non-root, healthcheck)
+  Dockerfile.casaos    CasaOS variant (PUID/PGID/TZ, root entrypoint + gosu drop)
   docker-compose.yml   CasaOS-compatible compose file (x-casaos metadata)
   docker-entrypoint.sh optional GeoIP download + exec
   .env.example         documented compose variables
