@@ -60,11 +60,12 @@ RUN groupadd --gid 1000 cybermap \
 
 WORKDIR /app
 
+# Shared core and release-specific Docker files (build context is repo root).
 COPY cybermap ./cybermap
 COPY vendor ./vendor
 COPY assets ./assets
-COPY scripts/cybermap_web.py scripts/fetch-geoip.sh ./scripts/
-COPY docker-entrypoint.sh /usr/local/bin/cybermap-entrypoint
+COPY docker/scripts/cybermap_web.py docker/scripts/fetch-geoip.sh ./scripts/
+COPY docker/docker-entrypoint.sh /usr/local/bin/cybermap-entrypoint
 
 RUN chmod +x /app/scripts/cybermap_web.py /app/scripts/fetch-geoip.sh /usr/local/bin/cybermap-entrypoint
 

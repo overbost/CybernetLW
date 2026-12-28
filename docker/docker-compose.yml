@@ -58,7 +58,7 @@ x-casaos:
   category: Utilities
   author: xkill
   developer: xkill
-  icon: https://raw.githubusercontent.com/overbost/CybernetLW/main/docs/icon.png
+  icon: https://raw.githubusercontent.com/overbost/CybernetLW/main/docker/icon.png
   title:
     en_us: Cybermap Live Wallpaper
     it_it: Cybermap Live Wallpaper

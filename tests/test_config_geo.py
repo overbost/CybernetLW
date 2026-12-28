@@ -58,7 +58,7 @@ class ConfigTests(unittest.TestCase):
     def test_load_missing_or_invalid_file_is_tolerant(self):
         self.assertEqual(Config.load("/nonexistent/config.json").fps, 30)
         # A non-JSON file (here the TOML manifest) falls back to defaults.
-        self.assertEqual(Config.load(ROOT / "plugin.toml").palette, "netrunner")
+        self.assertEqual(Config.load(ROOT / "noctalia" / "plugin.toml").palette, "netrunner")
         self.assertEqual(Config.load(None).width, 1920)
 
     def test_classify_stream_size(self):

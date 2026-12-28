@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Build the Noctalia plugin release archive (separate from the Docker image
-# release). Usage: scripts/package-noctalia.sh [output-dir]
+# Build the self-contained Noctalia plugin release archive from noctalia/ and
+# the shared core (cybermap/, assets/, vendor/). This release is independent
+# from the Docker/CasaOS release in docker/.
+# Usage: scripts/package-noctalia.sh [output-dir]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,50 +27,44 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 out = Path(sys.argv[2])
+plugin = root / "noctalia"
 
-root_files = [
-    "plugin.toml",
-    "service.luau",
-    "layer.luau",
-    "LICENSE",
-    "README.md",
-]
-dirs = ["assets", "translations", "vendor"]
-scripts = [
-    "scripts/launch.sh",
-    "scripts/stop.sh",
-    "scripts/install.sh",
-    "scripts/uninstall.sh",
-    "scripts/fetch-geoip.sh",
-    "scripts/cybermap_stream.py",
-]
-cybermap_files = [
-    "cybermap/__init__.py",
-    "cybermap/app.py",
-    "cybermap/config.py",
-    "cybermap/fonts.py",
-    "cybermap/geo.py",
-    "cybermap/geoip.py",
-    "cybermap/network.py",
-    "cybermap/palettes.py",
-    "cybermap/render.py",
-    "cybermap/server.py",
-]
-files: list[Path] = [root / p for p in root_files + scripts + cybermap_files]
-for dirname in dirs:
-    base = root / dirname
-    if base.is_dir():
-        for path in sorted(base.rglob("*")):
-            if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
-                files.append(path)
+# (source path, archive path). The plugin archive is flat: Noctalia expects
+# plugin.toml, cybermap/, assets/, vendor/ and scripts/ at the plugin root.
+entries: list[tuple[Path, str]] = []
+for name in ("plugin.toml", "service.luau", "layer.luau"):
+    entries.append((plugin / name, name))
+entries.append((root / "LICENSE", "LICENSE"))
+entries.append((root / "README.md", "README.md"))
+for name in (
+    "launch.sh",
+    "stop.sh",
+    "install.sh",
+    "uninstall.sh",
+    "fetch-geoip.sh",
+    "cybermap_stream.py",
+):
+    entries.append((plugin / "scripts" / name, f"scripts/{name}"))
 
-missing = [str(p) for p in files if not p.is_file()]
+for dirname, base in (
+    ("translations", plugin / "translations"),
+    ("cybermap", root / "cybermap"),
+    ("assets", root / "assets"),
+    ("vendor", root / "vendor"),
+):
+    if not base.is_dir():
+        raise SystemExit(f"missing directory for Noctalia archive: {base}")
+    for path in sorted(base.rglob("*")):
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
+            entries.append((path, f"{dirname}/{path.relative_to(base).as_posix()}"))
+
+missing = [str(src) for src, _ in entries if not src.is_file()]
 if missing:
     raise SystemExit("missing files for Noctalia archive: " + ", ".join(missing))
 
 out.parent.mkdir(parents=True, exist_ok=True)
 with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-    for path in files:
-        archive.write(path, path.relative_to(root).as_posix())
+    for src, arcname in entries:
+        archive.write(src, arcname)
 print(f"Noctalia plugin archive written: {out}")
 PY

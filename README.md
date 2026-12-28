@@ -54,7 +54,7 @@ Noctalia
 ```
 
 1. The **service** reads the plugin settings, writes `config.json`, launches
-   the Python companion through `scripts/launch.sh` and restarts it whenever
+   the Python companion through `noctalia/scripts/launch.sh` and restarts it whenever
    the settings change.
 2. The **layer** is a full-screen layer-shell surface on the `bottom` layer
    (`click_through = true`, `keyboard = "none"`, `exclusive_zone = -1`). It
@@ -110,14 +110,14 @@ sudo apt install python3-cairo python3-numpy python3-pil iproute2 curl
 ```bash
 git clone https://github.com/overbost/CybernetLW.git
 cd CybernetLW
-bash scripts/install.sh
+bash noctalia/scripts/install.sh
 ```
 
 The installer:
 
 1. checks the dependencies;
-2. links `~/.local/share/noctalia/plugins/cybermap` to this repository (or
-   updates the existing symlink);
+2. links `~/.local/share/noctalia/plugins/cybermap` to the `noctalia/` plugin
+   tree (or updates the existing symlink);
 3. downloads the **DB-IP City Lite** database (~125 MB uncompressed) into
    `~/.local/state/noctalia/plugins/data/xkill/cybermap/geoip/dbip-city-lite.mmdb`
    (skip with `--no-geoip`);
@@ -135,14 +135,14 @@ plugin):
 
 ```bash
 rm -f ~/.local/state/noctalia/plugins/data/xkill/cybermap/geoip/dbip-city-lite.mmdb
-bash scripts/fetch-geoip.sh
+bash noctalia/scripts/fetch-geoip.sh
 ```
 
 ### Uninstalling
 
 ```bash
-bash scripts/uninstall.sh          # disable, stop, remove the plugin symlink
-bash scripts/uninstall.sh --purge  # also delete logs, data and the GeoIP database
+bash noctalia/scripts/uninstall.sh          # disable, stop, remove the plugin symlink
+bash noctalia/scripts/uninstall.sh --purge  # also delete logs, data and the GeoIP database
 ```
 
 ## Docker / CasaOS web mode
@@ -151,8 +151,14 @@ The repository ships two independent release lines:
 
 | Release | Tag pattern | Artifacts |
 |---------|-------------|-----------|
-| Noctalia plugin | `noctalia-vX.Y.Z` | GitHub Release with `cybermap-noctalia-X.Y.Z.zip` |
-| Docker / CasaOS | `docker-vX.Y.Z` | Multi-arch (amd64 + arm64) image `ghcr.io/overbost/cybernetlw:X.Y.Z` and `:latest`, plus `docker-compose.yml` on the release |
+| Noctalia plugin | `noctalia-vX.Y.Z` | GitHub Release with `cybermap-noctalia-X.Y.Z.zip` (from `noctalia/`) |
+| Docker / CasaOS | `docker-vX.Y.Z` | Multi-arch (amd64 + arm64) image `ghcr.io/overbost/cybernetlw:X.Y.Z` and `:latest`, GitHub Release with `docker-compose.yml` and Portainer-importable image archives `cybernetlw-docker-amd64-X.Y.Z.tar.gz` / `cybernetlw-docker-arm64-X.Y.Z.tar.gz` (from `docker/`) |
+
+Release-specific files are kept in separate directories: **`noctalia/`** is
+the Noctalia plugin tree (manifest, service, layer, translations, install and
+launcher scripts) and **`docker/`** is the Docker/CasaOS tree (Dockerfile,
+compose with `x-casaos`, entrypoint, web launcher, `.env.example`, icon). The
+`cybermap/` Python package, `assets/`, `vendor/` and `tests/` are shared.
 
 The web mode reuses the same renderer, palettes, day/night terminator, demo
 mode, signal feed and HUD as the Noctalia wallpaper. It adds:
@@ -171,7 +177,7 @@ mode, signal feed and HUD as the Noctalia wallpaper. It adds:
 ### CasaOS
 
 1. Open *CasaOS → App Store → + (Install a custom app) → Import*.
-2. Paste the contents of [`docker-compose.yml`](docker-compose.yml), or upload
+2. Paste the contents of [`docker/docker-compose.yml`](docker/docker-compose.yml), or upload
    it. Edit `CYBERMAP_USER` and especially `CYBERMAP_PASSWORD` in the
    environment before installing (the default `changeme` is a placeholder).
 3. Set `HOME_LABEL`, `HOME_LAT`, `HOME_LON` to your location if you want the
@@ -180,15 +186,15 @@ mode, signal feed and HUD as the Noctalia wallpaper. It adds:
 
 The published image is `ghcr.io/overbost/cybernetlw:latest` (also versioned as
 `:X.Y.Z`). Until the Docker release workflow is enabled, build it locally from
-a checkout with `docker build -t ghcr.io/overbost/cybernetlw:latest .` before
+a checkout with `docker build -f docker/Dockerfile -t ghcr.io/overbost/cybernetlw:latest .` before
 running compose / importing into CasaOS.
 
 ### Docker Compose / Docker CLI
 
 ```bash
-cp .env.example .env
-# edit CYBERMAP_USER and CYBERMAP_PASSWORD in .env
-docker compose up -d
+cp docker/.env.example docker/.env
+# edit CYBERMAP_USER and CYBERMAP_PASSWORD in docker/.env
+docker compose -f docker/docker-compose.yml up -d
 ```
 
 Or without compose:
@@ -216,7 +222,39 @@ To run the web server locally from a checkout (no Docker):
 ```bash
 CYBERMAP_AUTH=on CYBERMAP_USER=admin CYBERMAP_PASSWORD='change-this-password' \
 CYBERMAP_DEMO_MODE=1 CYBERMAP_FPS=15 \
-python3 -B scripts/cybermap_web.py --plugin-dir . --data-dir /tmp/cybermap --port 8080
+python3 -B docker/scripts/cybermap_web.py --plugin-dir . --data-dir /tmp/cybermap --port 8080
+```
+
+### Portainer (offline image import)
+
+Each Docker release provides pre-built image archives:
+
+- `cybernetlw-docker-amd64-<version>.tar.gz` — for x86_64 hosts (most
+  Portainer / CasaOS mini PCs);
+- `cybernetlw-docker-arm64-<version>.tar.gz` — for arm64 hosts (Raspberry Pi,
+  ARM boards).
+
+In Portainer go to **Images → Import**, upload the archive and wait for the
+import to finish. The archive contains both tags
+`ghcr.io/overbost/cybernetlw:<version>` and `ghcr.io/overbost/cybernetlw:latest`,
+so the stack in `docker/docker-compose.yml` uses the imported image without
+pulling from a registry. Then create a new Stack in Portainer using the
+`docker-compose.yml` attached to the release (or from `docker/`) and set
+`CYBERMAP_USER`, `CYBERMAP_PASSWORD` and optionally `HOME_LABEL`, `HOME_LAT`,
+`HOME_LON`.
+
+From the CLI the same archive can be loaded with:
+
+```bash
+gunzip -c cybernetlw-docker-amd64-0.2.0.tar.gz | docker load
+```
+
+To build/refresh the archive locally (requires Docker Buildx; arm64 also needs
+binfmt/QEMU emulation):
+
+```bash
+bash scripts/package-docker-image.sh --platform linux/amd64
+bash scripts/package-docker-image.sh --platform linux/arm64
 ```
 
 ### Web server environment variables
@@ -265,8 +303,8 @@ Render a preview PNG without Noctalia (demo mode fast-forwards simulated
 time):
 
 ```bash
-python3 -B scripts/cybermap_stream.py \
-  --plugin-dir . --data-dir /tmp/cybermap \
+python3 -B noctalia/scripts/cybermap_stream.py \
+  --plugin-dir noctalia --data-dir /tmp/cybermap \
   --demo --preview /tmp/cybermap.png --preview-seconds 14
 ```
 
@@ -291,10 +329,21 @@ optional live lookup test.
 ### Project layout
 
 ```
-plugin.toml            Noctalia manifest and settings definitions
-service.luau           headless service: config, launch, watchdog, stop
-layer.luau             click-through layer-shell pixel-stream surface
-cybermap/              Python companion
+noctalia/              Noctalia plugin release tree (self-contained plugin root)
+  plugin.toml          manifest and settings definitions
+  service.luau         headless service: config, launch, watchdog, stop
+  layer.luau           click-through layer-shell pixel-stream surface
+  translations/        English and Italian plugin strings
+  scripts/             launch, stop, install, uninstall, fetch-geoip, renderer launcher
+  cybermap/ assets/ vendor/ -> symlinks to the shared core for local installs
+docker/                Docker / CasaOS release tree
+  Dockerfile           Debian bookworm-slim web image (non-root, healthcheck)
+  docker-compose.yml   CasaOS-compatible compose file (x-casaos metadata)
+  docker-entrypoint.sh optional GeoIP download + exec
+  .env.example         documented compose variables
+  icon.png             CasaOS app icon
+  scripts/             cybermap_web.py launcher, fetch-geoip.sh
+cybermap/              shared Python companion
   app.py               CLI entry point, preview and streaming loops
   network.py           ss / proc telemetry, NetworkSource, DemoSource
   render.py            cairo renderer (static base + animated layers + HUD)
@@ -302,16 +351,12 @@ cybermap/              Python companion
   web.py               authenticated HTTP/MJPEG server for browser/Docker mode
   geo.py, geoip.py     map projection, GeoJSON loading, MMDB resolver
   config.py, palettes.py, fonts.py
-scripts/               launcher, GeoIP downloader, install/uninstall, entrypoint,
-                       package-noctalia.sh, cybermap_web.py
-Dockerfile             Debian bookworm-slim web image (non-root, healthcheck)
-docker-compose.yml     CasaOS-compatible compose file (x-casaos metadata)
-docker-entrypoint.sh   optional GeoIP download + exec
 assets/                bundled fonts (OFL) and Natural Earth GeoJSON
 vendor/                maxminddb 3.3.0 (Apache 2.0)
-translations/          English and Italian plugin strings
 tests/                 unit, protocol and web server tests
-docs/                  README preview image and CasaOS icon
+scripts/               release packaging helpers (package-noctalia.sh,
+                       package-docker-image.sh)
+docs/                  README preview image
 ```
 
 ## Logs and troubleshooting
@@ -321,7 +366,7 @@ docs/                  README preview image and CasaOS icon
 - Pixel-stream socket:
   `~/.local/state/noctalia/plugins/data/xkill/cybermap/cybermap.sock`
 - Noctalia log: `~/.cache/noctalia/noctalia.log`
-- Plugin lint: `noctalia plugins lint .`
+- Plugin lint: `noctalia plugins lint noctalia`
 - Layer check: `umbriel layers` (or the equivalent for your compositor)
   should list `noctalia-plugin:xkill/cybermap:wallpaper` on the `bottom` layer.
 
@@ -329,7 +374,7 @@ Common issues:
 
 - **The wallpaper does not appear** — make sure the plugin is enabled and the
   `wallpaper` layer is on `bottom`; if your compositor lacks `bottom` layers,
-  change `layer = "background"` in `plugin.toml` (it will sit below other
+  change `layer = "background"` in `noctalia/plugin.toml` (it will sit below other
   animated backgrounds).
 - **The desktop stays black after disabling the plugin** — Cybermap does not
   hide or disable Noctalia's own wallpaper: when the plugin is disabled its
@@ -342,7 +387,7 @@ Common issues:
   that plugin calls `noctalia.setWallpaperEnabled(connector, true)` when it
   stops, reloads or exits.
 - **`GEO: OFFLINE` is shown** — the GeoIP database is missing; run
-  `scripts/fetch-geoip.sh`.
+  `noctalia/scripts/fetch-geoip.sh`.
 - **No arcs in live mode** — arcs need active TCP connections to public IPs;
   LAN/loopback-only traffic is ignored on purpose. Enable `demo_mode` to
   verify the visuals.
@@ -360,16 +405,19 @@ Common issues:
 ## Releases
 
 - **Noctalia plugin** — tagged `noctalia-vX.Y.Z` (for example
-  `noctalia-v0.2.0`); the workflow builds `cybermap-noctalia-X.Y.Z.zip` with
-  `scripts/package-noctalia.sh` and attaches it to the GitHub Release.
+  `noctalia-v0.2.0`); `scripts/package-noctalia.sh` builds the flat
+  `cybermap-noctalia-X.Y.Z.zip` from `noctalia/` plus the shared core, attached
+  to the GitHub Release. Install with `bash noctalia/scripts/install.sh`.
 - **Docker / CasaOS** — tagged `docker-vX.Y.Z` (for example
-  `docker-v0.2.0`); the workflow validates the tag against `cybermap.__version__`,
-  builds and pushes the multi-arch image (`linux/amd64`, `linux/arm64`) to
-  `ghcr.io/overbost/cybernetlw` with both `X.Y.Z` and `latest` tags, and
-  attaches `docker-compose.yml` to the GitHub Release. Pushes to `main` also
-  refresh the `:edge` image tag.
+  `docker-v0.2.0`); `scripts/package-docker-image.sh` builds the image from
+  `docker/Dockerfile` and saves Portainer archives, while the CI workflow
+  validates the tag against `cybermap.__version__`, builds and pushes the
+  multi-arch image (`linux/amd64`, `linux/arm64`) to `ghcr.io/overbost/cybernetlw`
+  with both `X.Y.Z` and `latest` tags, and attaches `docker/docker-compose.yml`
+  plus the image archives to the GitHub Release. Pushes to `main` also refresh
+  the `:edge` image tag.
 
-The version lives in `cybermap/__init__.py` and `plugin.toml`; bump both and
+The version lives in `cybermap/__init__.py` and `noctalia/plugin.toml`; bump both and
 create the two tags to publish both release lines. CI workflows can publish
 both artifacts automatically once the repository token has the `workflow`
 scope (`gh auth refresh -h github.com -s workflow`); the Noctalia archive can
