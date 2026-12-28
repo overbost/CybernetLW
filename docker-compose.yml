@@ -1,9 +1,6 @@
 services:
   cybermap:
     image: ghcr.io/overbost/cybernetlw:${CYBERMAP_TAG:-latest}
-    build:
-      context: .
-      dockerfile: Dockerfile
     container_name: cybermap
     restart: unless-stopped
     ports:

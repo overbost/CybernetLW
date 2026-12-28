@@ -178,7 +178,10 @@ mode, signal feed and HUD as the Noctalia wallpaper. It adds:
    home node to reflect where you are (public defaults point to Frankfurt).
 4. Install and open the app on the mapped port (default `8080`).
 
-The image is public on GHCR: `ghcr.io/overbost/cybernetlw:latest`.
+The published image is `ghcr.io/overbost/cybernetlw:latest` (also versioned as
+`:X.Y.Z`). Until the Docker release workflow is enabled, build it locally from
+a checkout with `docker build -t ghcr.io/overbost/cybernetlw:latest .` before
+running compose / importing into CasaOS.
 
 ### Docker Compose / Docker CLI
 
@@ -309,7 +312,6 @@ vendor/                maxminddb 3.3.0 (Apache 2.0)
 translations/          English and Italian plugin strings
 tests/                 unit, protocol and web server tests
 docs/                  README preview image and CasaOS icon
-.github/workflows/     tests, Noctalia release, Docker multi-arch release
 ```
 
 ## Logs and troubleshooting
@@ -368,7 +370,10 @@ Common issues:
   refresh the `:edge` image tag.
 
 The version lives in `cybermap/__init__.py` and `plugin.toml`; bump both and
-create the two tags to publish both release lines.
+create the two tags to publish both release lines. CI workflows can publish
+both artifacts automatically once the repository token has the `workflow`
+scope (`gh auth refresh -h github.com -s workflow`); the Noctalia archive can
+always be built locally with `bash scripts/package-noctalia.sh`.
 
 ## Credits and licences
 
