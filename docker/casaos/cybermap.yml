@@ -52,7 +52,9 @@ services:
       CYBERMAP_MAX_PIXELS: "2073600"
       CYBERMAP_MAX_STREAMS: "4"
       CYBERMAP_IDLE_SECONDS: "8"
-      CYBERMAP_FETCH_GEOIP: "0"
+      # Download DB-IP City Lite into /data/geoip on first start (cached on
+      # the persistent volume; set "0" if you prefer to mount/copy it yourself).
+      CYBERMAP_FETCH_GEOIP: "1"
       CYBERMAP_HOME_LABEL: "FRANKFURT // DE"
       CYBERMAP_HOME_LAT: "50.1109"
       CYBERMAP_HOME_LON: "8.6821"

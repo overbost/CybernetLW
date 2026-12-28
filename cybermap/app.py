@@ -79,7 +79,7 @@ def open_resolver(cfg: Config, plugin_dir: Path, data_dir: Path) -> GeoResolver:
     if resolver.available:
         _log(f"geoip: using {resolver.db_path}")
     else:
-        _log("geoip: database not found (run scripts/fetch-geoip.sh); showing raw IPs only")
+        _log("geoip: database not found (run noctalia/scripts/fetch-geoip.sh); showing raw IPs only")
     return resolver
 
 

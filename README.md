@@ -6,6 +6,10 @@ Every TCP connection made by your machine is drawn as a glowing arc with
 animated data packets: cyan for inbound traffic, amber for outbound traffic,
 resolved to a city entirely offline.
 
+Jump to the [Docker / CasaOS web mode](#docker--casaos-web-mode) for the
+browser edition (image archives, host-network Compose/CasaOS YAML, port
+configuration and offline GeoIP setup).
+
 ![Cybermap live wallpaper — demo mode preview](docs/preview.jpg)
 
 *Demo mode preview at 1920×1080 with the default `netrunner` palette.*
@@ -83,7 +87,10 @@ Noctalia
 - **Offline geolocation** — public IPs are resolved locally with the free
   DB-IP City Lite database (MMDB, read through the vendored `maxminddb`
   package, with an in-memory cache). If the database is missing the wallpaper
-  keeps working, shows `GEO: OFFLINE` and lists raw IPs in the feed.
+  keeps working, shows `GEO: OFFLINE` and lists raw IPs in the feed. The Docker
+  and CasaOS Compose files set `CYBERMAP_FETCH_GEOIP=1` to download the
+  database automatically on first start (see
+  [GeoIP in Docker / CasaOS](#geoip-in-docker--casaos)).
 
 ## Requirements
 
@@ -175,6 +182,9 @@ mode, signal feed and HUD as the Noctalia wallpaper. It adds:
   host (`DEMO_MODE=1` enables synthetic demo traffic instead).
 - Configurable listen port in host-network mode via `CYBERMAP_WEB_PORT`
   (change it when `8080` is already in use on the host).
+- Offline GeoIP in the container: `CYBERMAP_FETCH_GEOIP=1` (default in the
+  bundled Compose/CasaOS files) downloads DB-IP City Lite into the persistent
+  `/data` volume on first start, so live connections resolve to city names.
 
 ### CasaOS
 
@@ -195,7 +205,12 @@ da importare è [`docker/casaos/cybermap.yml`](docker/casaos/cybermap.yml):
    `CYBERMAP_WEB_PORT` e l'healthcheck segue quel valore.
 4. Prima di installare cambia `CYBERMAP_PASSWORD` (default `changeme`) e,
    se vuoi, `HOME_LABEL`, `HOME_LAT`, `HOME_LON`, `TZ`, `PUID`, `PGID`.
-5. Installa e apri `http://<IP-del-server>:<CYBERMAP_WEB_PORT>`.
+   `CYBERMAP_FETCH_GEOIP` è già `"1"`: al primo avvio scarica il database
+   GeoIP in `/data/geoip` (persistente nel volume `cybermap-data`); dettagli
+   nella sezione [GeoIP in Docker / CasaOS](#geoip-in-docker--casaos).
+5. Installa e apri `http://<IP-del-server>:<CYBERMAP_WEB_PORT>`. Al primo avvio
+   con `FETCH_GEOIP=1` attendi qualche secondo in più per il download del
+   database GeoIP (controlla `docker logs cybermap`).
 
 `docker/casaos/Dockerfile` è la variante CasaOS **completamente autonoma**
 (nessun file esterno: l'entrypoint è incorporato nel Dockerfile) ed è quella
@@ -223,6 +238,7 @@ docker run -d --name cybermap --restart unless-stopped \
   -e CYBERMAP_WEB_PORT=18080 \
   -e CYBERMAP_USER=admin -e CYBERMAP_PASSWORD='change-this-password' \
   -e CYBERMAP_DEMO_MODE=0 \
+  -e CYBERMAP_FETCH_GEOIP=1 \
   -v /DATA/AppData/cybermap/data:/data \
   ghcr.io/overbost/cybernetlw:latest
 ```
@@ -248,6 +264,7 @@ docker run -d --name cybermap --restart unless-stopped \
   -e CYBERMAP_USER=admin \
   -e CYBERMAP_PASSWORD='change-this-password' \
   -e CYBERMAP_DEMO_MODE=0 \
+  -e CYBERMAP_FETCH_GEOIP=1 \
   -e CYBERMAP_HOME_LABEL='FRANKFURT // DE' \
   -e CYBERMAP_HOME_LAT=50.1109 -e CYBERMAP_HOME_LON=8.6821 \
   -v cybermap-data:/data \
@@ -257,9 +274,9 @@ docker run -d --name cybermap --restart unless-stopped \
 Open `http://<host>:<CYBERMAP_WEB_PORT>/` (default `8080`) and log in with
 the configured credentials. The container runs the server as a non-root user;
 `/data` is a persistent volume for the offline GeoIP database (`FETCH_GEOIP=1`
-downloads it on first start) and other runtime state. A credentials file can
-be mounted and referenced with `CYBERMAP_PASSWORD_FILE` instead of putting the
-password in the environment.
+is the default in `docker/.env.example` and downloads it on first start) and
+other runtime state. A credentials file can be mounted and referenced with
+`CYBERMAP_PASSWORD_FILE` instead of putting the password in the environment.
 
 To run the web server locally from a checkout (no Docker):
 
@@ -276,6 +293,68 @@ CasaOS host-network mode there is no `ports:` mapping: change
 `CYBERMAP_WEB_PORT` in the YAML or `docker/.env` (for example `18080`) and
 align `x-casaos.port_map`; the container healthcheck follows
 `CYBERMAP_WEB_PORT` automatically.
+
+### GeoIP in Docker / CasaOS
+
+With `CYBERMAP_DEMO_MODE=0` the live map resolves public peer IPs to cities
+using the local DB-IP City Lite database at
+`/data/geoip/dbip-city-lite.mmdb` inside the container. Without that file the
+server logs:
+
+```text
+geoip: database not found (...); showing raw IPs only
+```
+
+and the HUD/feed show raw IPs (`GEO: OFFLINE`).
+
+**Automatic (default in the bundled files):** `docker/docker-compose.yml`
+(`FETCH_GEOIP=1`) and `docker/casaos/cybermap.yml`
+(`CYBERMAP_FETCH_GEOIP: "1"`) download the database on first start through the
+entrypoint, store it in the persistent `/data` volume
+(`cybermap-data` / `/DATA/AppData/cybermap/data`) and reuse it on later starts
+without network access. The first start takes a bit longer while the archive
+is downloaded; if the download fails the server still starts with raw IPs and
+retries on the next restart.
+
+Check which database was loaded:
+
+```bash
+docker logs cybermap 2>&1 | grep -i geoip
+# expected: geoip: using /data/geoip/dbip-city-lite.mmdb
+```
+
+If you started the container without `CYBERMAP_FETCH_GEOIP=1`, either set it
+and recreate the container, or download the database into the running
+container and restart it:
+
+```bash
+# Docker Compose (adjust -f to docker/casaos/cybermap.yml for CasaOS stack)
+docker compose -f docker/docker-compose.yml exec cybermap \
+  /app/scripts/fetch-geoip.sh /data/geoip
+docker compose -f docker/docker-compose.yml restart cybermap
+
+# plain docker run container
+docker exec cybermap /app/scripts/fetch-geoip.sh /data/geoip
+docker restart cybermap
+```
+
+For bare `docker run` add `-e CYBERMAP_FETCH_GEOIP=1` and keep a persistent
+volume mounted at `/data`; with a CasaOS bind mount like
+`/DATA/AppData/cybermap/data:/data`, `PUID`/`PGID` and the container entrypoint
+ensure the downloaded file is owned by the unprivileged `cybermap` user.
+
+To update the monthly DB-IP release, remove the old file and restart with
+`CYBERMAP_FETCH_GEOIP=1` (or run the `fetch-geoip.sh` command above again):
+
+```bash
+docker exec cybermap rm -f /data/geoip/dbip-city-lite.mmdb
+docker restart cybermap
+```
+
+You can also provide your own MaxMind/DB-IP MMDB: place it at
+`/data/geoip/dbip-city-lite.mmdb` or `/data/geoip/GeoLite2-City.mmdb`, or
+point `CYBERMAP_GEOIP_DB` to a mounted file. GeoIP lookups are performed
+entirely offline; only the one-time database download uses the network.
 
 ### Portainer (offline image import)
 
@@ -326,7 +405,7 @@ bash scripts/package-docker-image.sh --platform linux/arm64
 | `CYBERMAP_JPEG_QUALITY` | `75` | MJPEG / snapshot quality (20–95). |
 | `CYBERMAP_MAX_WIDTH`, `CYBERMAP_MAX_PIXELS` | `1920`, `2073600` | Render-size clamp for browser requests. |
 | `CYBERMAP_MAX_STREAMS`, `CYBERMAP_IDLE_SECONDS` | `4`, `8` | Distinct live stream sizes kept and idle timeout. |
-| `CYBERMAP_FETCH_GEOIP` | `0` | `1` downloads DB-IP City Lite into the `/data` volume at startup. |
+| `CYBERMAP_FETCH_GEOIP` | `1` in Compose/CasaOS files, `0` in the raw image | `1` downloads DB-IP City Lite into `/data/geoip` at startup when missing (cached in the `/data` volume); `0` disables the automatic download. |
 
 Endpoints: `/` (page), `/stream.mjpg?w=&h=` (adaptive MJPEG), `/snapshot.jpg?w=&h=`
 (single JPEG), `/healthz` (public JSON health probe).
@@ -441,8 +520,13 @@ Common issues:
   example with `noctalia msg wallpaper-set HDMI-A-1 <path>`), and make sure
   that plugin calls `noctalia.setWallpaperEnabled(connector, true)` when it
   stops, reloads or exits.
-- **`GEO: OFFLINE` is shown** — the GeoIP database is missing; run
-  `noctalia/scripts/fetch-geoip.sh`.
+- **`GEO: OFFLINE` / `geoip: database not found` is shown** — the GeoIP
+  database is missing. For the Noctalia plugin run
+  `noctalia/scripts/fetch-geoip.sh`. For Docker/CasaOS set
+  `CYBERMAP_FETCH_GEOIP=1` / `CYBERMAP_FETCH_GEOIP: "1"` (already enabled in
+  `docker/docker-compose.yml` and `docker/casaos/cybermap.yml`) and restart, or
+  run `docker exec cybermap /app/scripts/fetch-geoip.sh /data/geoip` and
+  restart the container; see [GeoIP in Docker / CasaOS](#geoip-in-docker--casaos).
 - **No arcs in live mode** — arcs need active TCP connections to public IPs;
   LAN/loopback-only traffic is ignored on purpose. Enable `demo_mode` to
   verify the visuals.

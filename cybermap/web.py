@@ -1019,7 +1019,10 @@ def build_application(
     if resolver.available:
         logger.info("geoip: using %s", resolver.db_path)
     elif not cfg.demo_mode:
-        logger.warning("geoip: database not found (run scripts/fetch-geoip.sh); showing raw IPs only")
+        logger.warning(
+            "geoip: database not found (Docker/CasaOS: set CYBERMAP_FETCH_GEOIP=1 "
+            "or run /app/scripts/fetch-geoip.sh /data/geoip); showing raw IPs only"
+        )
     app = WebApplication(cfg, settings, plugin_dir, data_dir, resolver)
     try:
         server = create_server(app)
