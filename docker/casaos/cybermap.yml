@@ -1,0 +1,86 @@
+# CasaOS / CasaOS-compatible Docker Compose manifest.
+# Import this single .yml file from CasaOS (App Store -> + -> Import / custom app).
+#
+# Image: ghcr.io/overbost/cybernetlw:latest
+# - load the attached Portainer archive first (docker load / Portainer -> Images -> Import),
+#   or build it from docker/casaos/Dockerfile.
+#
+# IMPORTANT: change CYBERMAP_PASSWORD below before importing, and set
+# HOME_LABEL / HOME_LAT / HOME_LON if you want your own home node.
+services:
+  cybermap:
+    image: ghcr.io/overbost/cybernetlw:latest
+    container_name: cybermap
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # CasaOS ownership/timezone (used by the CasaOS Dockerfile image)
+      PUID: "1000"
+      PGID: "1000"
+      TZ: "UTC"
+      # --- Access control (Basic Auth) ---
+      CYBERMAP_AUTH: "on"
+      CYBERMAP_USER: "admin"
+      CYBERMAP_PASSWORD: "changeme"        # <-- CAMBIA QUESTA PASSWORD
+      # --- Telemetry / rendering ---
+      # 1 = synthetic demo traffic, 0 = live traffic visible in the container
+      CYBERMAP_DEMO_MODE: "1"
+      CYBERMAP_WIDTH: "1920"
+      CYBERMAP_HEIGHT: "1080"
+      CYBERMAP_FPS: "15"
+      CYBERMAP_PALETTE: "netrunner"
+      CYBERMAP_MOTION: "normal"
+      CYBERMAP_SHOW_FEED: "1"
+      CYBERMAP_SHOW_GRID: "1"
+      CYBERMAP_SHOW_DAY_NIGHT: "1"
+      CYBERMAP_SCANLINES: "1"
+      CYBERMAP_JPEG_QUALITY: "75"
+      CYBERMAP_MAX_WIDTH: "1920"
+      CYBERMAP_MAX_PIXELS: "2073600"
+      CYBERMAP_MAX_STREAMS: "4"
+      CYBERMAP_IDLE_SECONDS: "8"
+      CYBERMAP_FETCH_GEOIP: "0"
+      CYBERMAP_HOME_LABEL: "FRANKFURT // DE"
+      CYBERMAP_HOME_LAT: "50.1109"
+      CYBERMAP_HOME_LON: "8.6821"
+    volumes:
+      - cybermap-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  cybermap-data:
+
+# CasaOS app-store metadata (icon, title, description, port).
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: cybermap
+  category: Utilities
+  author: xkill
+  developer: xkill
+  icon: https://raw.githubusercontent.com/overbost/CybernetLW/main/docker/icon.png
+  title:
+    en_us: Cybermap Live Wallpaper
+    it_it: Cybermap Live Wallpaper
+  tagline:
+    en_us: Live cyberpunk network map in your browser
+    it_it: Mappa di rete cyberpunk live nel browser
+  description:
+    en_us: >-
+      Real-time world map of network connections rendered in the browser with
+      authenticated access and automatic viewport resizing.
+    it_it: >-
+      Mappa mondiale in tempo reale delle connessioni di rete nel browser, con
+      accesso autenticato e ridimensionamento automatico in base alla finestra.
+  scheme: http
+  port_map: "8080"
+  index: /
